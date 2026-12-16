@@ -1,7 +1,7 @@
 {
   "name": "dsh-afuli-toolkit",
-  "version": "0.1.0",
-  "description": "Continuous local speech input plus keyboard shortcuts for quick-prompt, quick-ask, and quick-toc, and a default-reply helper for quote.",
+  "version": "0.2.0",
+  "description": "Continuous local speech input plus Alt shortcuts, Ctrl+W side-page close, a Markdown preview outline, and quote reply-by-default off.",
   "license": "MIT",
   "author": "aFuLi",
   "type": "module",
@@ -20,7 +20,9 @@
     "voice",
     "speech-to-text",
     "keyboard",
-    "shortcuts"
+    "shortcuts",
+    "markdown",
+    "outline"
   ],
   "exports": {
     ".": "./index.js",

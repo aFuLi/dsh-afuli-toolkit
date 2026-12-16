@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "快捷工具箱",
-    "description": "提供连续本地语音输入，以及 quick-prompt、quick-ask、quick-toc 的快捷键；同时为 quote 提供默认逐条回应设置。"
+    "description": "提供连续本地语音输入、Alt 快捷键、Ctrl+W 关闭侧边页面和 Markdown 预览目录，并关闭 quote 默认逐条回应。"
   }
 }

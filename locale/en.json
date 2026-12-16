@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Quick toolkit",
-    "description": "Adds continuous local speech input and keyboard shortcuts for quick-prompt, quick-ask, and quick-toc, plus a default-reply helper for quote."
+    "description": "Adds continuous local speech input, Alt shortcuts, Ctrl+W side-page close, and a Markdown preview outline; turns off the quote reply-by-default preference once."
   }
 }

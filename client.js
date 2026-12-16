@@ -206,7 +206,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-vc-trigger',
             'aria-label': '开始连续语音输入',
-            title: '开始连续语音输入（Ctrl+Alt+M）',
+            title: '开始连续语音输入（Alt+M）',
             onClick: (event) => {
               event.preventDefault();
               toggle();
@@ -728,7 +728,7 @@ window.__ModuleLoader__.load({
       }
 
       const candidates = [
-        { code: 'KeyM', modifiers: ['control', 'alt'] },
+        { code: 'KeyM', modifiers: ['alt'] },
         { code: 'KeyV', modifiers: ['alt'] },
         { code: 'F9', modifiers: [] },
       ];
@@ -757,7 +757,7 @@ window.__ModuleLoader__.load({
           }
         }
       }
-      setHud('快捷键注册失败：Ctrl+Alt+M / Alt+V / F9 都被占用', 4200);
+      setHud('快捷键注册失败：Alt+M / Alt+V / F9 都被占用', 4200);
       return () => {};
     }
 
@@ -847,7 +847,9 @@ window.__ModuleLoader__.load({
     const quickKeysPlugin = (() => {
     'use strict';
 
-    const QUOTE_CONFIG_KEY = 'dsh-client-ui-quote:v1:config';
+    const QUOTE_DEFAULT_OFF_MIGRATION_KEY = 'dsh-quick-keys:quote-default-off:v1';
+    const MD_TOC_ATTR = 'data-dsh-md-toc';
+    const MD_TOC_STYLE_ID = 'dsh-md-toc-style';
     let toastElement = null;
     let toastTimer = null;
 
@@ -961,15 +963,362 @@ window.__ModuleLoader__.load({
       toast('找不到对话大纲按钮（dsh-quick-toc 未加载，或当前不在对话页）');
     }
 
-    function shortcutDefaults(code, extraShift) {
-      const windows = extraShift ? ['control', 'alt', 'shift'] : ['control', 'alt'];
-      const mac = extraShift ? ['meta', 'alt', 'shift'] : ['meta', 'alt'];
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function sameBinding(left, right) {
+      if (!left || !right || left.code !== right.code) return false;
+      if ((left.secondCode || null) !== (right.secondCode || null)) return false;
+      const modifiers = (binding) => Array.from(binding.modifiers || []).sort().join('+');
+      return modifiers(left) === modifiers(right);
+    }
+
+    function closeSidePage(ctx) {
+      const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+      const sidebarRight = typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined;
+      try {
+        const activePanel = layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === 'function'
+          ? layout.panelInfo.getSnapshot().activePanelId
+          : null;
+        if (activePanel !== null && activePanel !== undefined) {
+          layout.selectPanel(null);
+          return;
+        }
+      } catch {
+        /* 关闭全局页面失败时继续尝试右侧栏 */
+      }
+      try {
+        if (sidebarRight && typeof sidebarRight.isExpanded === 'function' && sidebarRight.isExpanded()) {
+          const tab = typeof sidebarRight.active === 'function' ? sidebarRight.active() : undefined;
+          if (tab && typeof sidebarRight.close === 'function') {
+            sidebarRight.close(tab.id);
+            const remaining = typeof sidebarRight.active === 'function' ? sidebarRight.active() : undefined;
+            if (remaining && remaining.id === tab.id && typeof sidebarRight.hide === 'function' && sidebarRight.isExpanded()) {
+              sidebarRight.hide(tab.id);
+            }
+          }
+        }
+      } catch {
+        /* 右侧栏关闭失败保持现状 */
+      }
+    }
+
+    function setupCloseShortcut(ctx) {
+      const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined;
+      if (!shortcuts || typeof shortcuts.register !== 'function' || shortcuts.runtime !== 'desktop') {
+        return () => {};
+      }
+      let disposed = false;
+      let disposeCommand = null;
+      const target = { code: 'KeyW', modifiers: ['primary'] };
+      const prepared = shortcuts.describeBinding(target);
+      if (prepared.binding === null) return () => {};
+      if (prepared.conflicts.some((id) => id !== 'page.close')) {
+        console.warn('[quick-keys] Ctrl+W is occupied:', prepared.conflicts.join(', '));
+        return () => {};
+      }
+
+      const prepare = async () => {
+        for (let i = 0; i < 20 && !disposed; i++) {
+          const current = shortcuts.config.getSnapshot();
+          if (current.status === 'ready') break;
+          await sleep(200);
+        }
+        if (disposed) return;
+        const current = shortcuts.config.getSnapshot();
+        if (current.status !== 'ready') {
+          console.warn('[quick-keys] shortcut config is not ready; Ctrl+W close is unavailable');
+          return;
+        }
+        let page = shortcuts.catalog.getSnapshot().find((entry) => entry.id === 'page.close');
+        if (!page) {
+          // Right Sidebar contributes page.close; wait briefly for startup ordering.
+          for (let i = 0; i < 20 && !disposed && !page; i++) {
+            await sleep(100);
+            page = shortcuts.catalog.getSnapshot().find((entry) => entry.id === 'page.close');
+          }
+        }
+        if (disposed || !page) return;
+        let unbound = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          if (disposed) return;
+          const currentPage = shortcuts.catalog.getSnapshot().find((entry) => entry.id === 'page.close');
+          if (!currentPage) return;
+          if (currentPage.binding === null || currentPage.binding === undefined || !sameBinding(currentPage.binding, prepared.binding)) {
+            unbound = true;
+            break;
+          }
+          const latest = shortcuts.config.getSnapshot();
+          if (latest.status !== 'ready') {
+            await sleep(200);
+            continue;
+          }
+          const result = await shortcuts.edit(
+            { type: 'set', id: 'page.close', binding: null },
+            latest.revision,
+          );
+          if (disposed) return;
+          if (result.status === 'saved') {
+            unbound = true;
+            break;
+          }
+          if (result.status !== 'stale' && result.status !== 'not-ready') {
+            console.warn('[quick-keys] could not unregister page.close:', result.status);
+            return;
+          }
+          await sleep(150);
+        }
+        if (!unbound) {
+          console.warn('[quick-keys] could not unregister page.close after retries');
+          return;
+        }
+        if (disposed) return;
+        const remaining = shortcuts.describeBinding(target);
+        if (remaining.conflicts.length > 0) {
+          console.warn('[quick-keys] Ctrl+W still conflicts:', remaining.conflicts.join(', '));
+          return;
+        }
+        try {
+          disposeCommand = shortcuts.register({
+            id: 'quick-keys.closeSidePage',
+            label: () => '关闭侧边页面',
+            aliases: ['close sidebar page', 'close page'],
+            defaults: {},
+            regions: ['page', 'editable', 'terminal'],
+            modals: [],
+            resolve: () => ({
+              status: 'handled',
+              run: () => closeSidePage(ctx),
+            }),
+          });
+        } catch (error) {
+          console.warn('[quick-keys] Ctrl+W close registration failed', error);
+          return;
+        }
+        if (disposed || typeof disposeCommand !== 'function') return;
+        let bound = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          if (disposed) return;
+          const row = shortcuts.catalog.getSnapshot().find((entry) => entry.id === 'quick-keys.closeSidePage');
+          if (!row) return;
+          if (row.binding !== null && row.binding !== undefined && sameBinding(row.binding, prepared.binding)) {
+            bound = true;
+            break;
+          }
+          const latest = shortcuts.config.getSnapshot();
+          if (latest.status !== 'ready') {
+            await sleep(200);
+            continue;
+          }
+          const result = await shortcuts.edit(
+            { type: 'set', id: 'quick-keys.closeSidePage', binding: target },
+            latest.revision,
+          );
+          if (disposed) return;
+          if (result.status === 'saved') {
+            bound = true;
+            break;
+          }
+          if (result.status !== 'stale' && result.status !== 'not-ready') {
+            console.warn('[quick-keys] could not bind close command:', result.status);
+            return;
+          }
+          await sleep(150);
+        }
+        if (!bound) console.warn('[quick-keys] could not bind close command after retries');
+      };
+
+      void prepare().catch((error) => {
+        console.warn('[quick-keys] Ctrl+W close setup failed', error);
+      });
+      return () => {
+        disposed = true;
+        if (typeof disposeCommand === 'function') disposeCommand();
+        disposeCommand = null;
+      };
+    }
+
+    function ensureMdTocStyle() {
+      if (document.getElementById(MD_TOC_STYLE_ID) !== null) return;
+      const style = document.createElement('style');
+      style.id = MD_TOC_STYLE_ID;
+      style.textContent = [
+        '[data-dsh-md-toc]{order:-1;flex:0 0 200px;width:200px;min-width:0;height:100%;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;border-right:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--dsh-content-font-family,inherit);font-size:12px;line-height:1.45;}',
+        '[data-dsh-md-toc] .dsh-md-toc-title{flex:none;padding:11px 12px 7px;font-weight:600;color:var(--dsw-alias-label-secondary);letter-spacing:.02em;}',
+        '[data-dsh-md-toc] .dsh-md-toc-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 12px;}',
+        '[data-dsh-md-toc] .dsh-md-toc-item{display:block;box-sizing:border-box;width:100%;margin:0;padding:4px 8px 4px calc(8px + var(--dsh-md-toc-depth,0) * 12px);border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;line-height:1.45;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}',
+        '[data-dsh-md-toc] .dsh-md-toc-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));}',
+        '[data-dsh-md-toc] .dsh-md-toc-item:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}',
+      ].join('');
+      document.head.appendChild(style);
+    }
+
+    function headingText(heading) {
+      try {
+        return String(heading.textContent || '').replace(/\s+/g, ' ').trim();
+      } catch {
+        return '';
+      }
+    }
+
+    function collectMdHeadings(markdown) {
+      return Array.from(markdown.querySelectorAll('h1,h2,h3,h4,h5,h6')).filter((heading) => (
+        heading.closest('[data-footnotes]') === null && headingText(heading) !== ''
+      ));
+    }
+
+    function jumpToMarkdownHeading(preview, heading) {
+      try {
+        const scroller = preview.querySelector('[data-textpreview-body]');
+        if (scroller) {
+          const bodyRect = scroller.getBoundingClientRect();
+          const headingRect = heading.getBoundingClientRect();
+          const target = scroller.scrollTop + (headingRect.top - bodyRect.top) - 4;
+          scroller.scrollTop = Math.max(0, target);
+          return;
+        }
+        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+      } catch {
+        /* 跳转失败不影响目录 */
+      }
+    }
+
+    function updateMdToc(preview) {
+      const content = preview.querySelector('[data-textpreview-content]');
+      const markdown = preview.querySelector('[data-document-markdown]');
+      if (!content || !markdown) return;
+      const headings = collectMdHeadings(markdown);
+      let toc = Array.from(content.children).find((child) => child.hasAttribute(MD_TOC_ATTR)) || null;
+      if (headings.length === 0) {
+        if (toc !== null) toc.remove();
+        return;
+      }
+      if (toc === null) {
+        toc = document.createElement('nav');
+        toc.setAttribute(MD_TOC_ATTR, '');
+        toc.setAttribute('aria-label', 'Markdown 目录');
+        const title = document.createElement('div');
+        title.className = 'dsh-md-toc-title';
+        title.textContent = '目录';
+        const list = document.createElement('div');
+        list.className = 'dsh-md-toc-list';
+        toc.appendChild(title);
+        toc.appendChild(list);
+        content.appendChild(toc);
+      }
+      const signature = headings.map((heading) => `${heading.tagName}:${headingText(heading)}`).join('\n');
+      const previousHeadings = toc.__dshMdTocHeadings || [];
+      const sameNodes = previousHeadings.length === headings.length && previousHeadings.every((heading, index) => heading === headings[index]);
+      if (sameNodes && toc.getAttribute('data-signature') === signature) return;
+      toc.setAttribute('data-signature', signature);
+      toc.__dshMdTocHeadings = headings;
+      const list = toc.querySelector('.dsh-md-toc-list');
+      if (list === null) return;
+      list.replaceChildren();
+      for (const heading of headings) {
+        const text = headingText(heading);
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'dsh-md-toc-item';
+        item.textContent = text;
+        item.title = text;
+        item.dataset.level = String(heading.tagName.slice(1));
+        item.style.setProperty('--dsh-md-toc-depth', String(Math.max(0, Number(heading.tagName.slice(1)) - 1)));
+        item.addEventListener('click', () => jumpToMarkdownHeading(preview, heading));
+        list.appendChild(item);
+      }
+    }
+
+    function setupMarkdownToc() {
+      ensureMdTocStyle();
+      let frame = 0;
+      let disposed = false;
+      let observer = null;
+
+      const refresh = () => {
+        frame = 0;
+        if (disposed) return;
+        const previews = Array.from(document.querySelectorAll('[data-textpreview-state="text"]'));
+        const active = new Set();
+        for (const preview of previews) {
+          if (preview.querySelector('[data-document-markdown]') === null) continue;
+          active.add(preview);
+          updateMdToc(preview);
+        }
+        for (const toc of Array.from(document.querySelectorAll(`[${MD_TOC_ATTR}]`))) {
+          const preview = toc.closest('[data-textpreview-state="text"]');
+          if (preview === null || !active.has(preview)) toc.remove();
+        }
+      };
+
+      const schedule = () => {
+        if (disposed || frame !== 0) return;
+        frame = window.requestAnimationFrame(refresh);
+      };
+
+      const relevant = (record) => {
+        const target = record.target;
+        const element = target && target.nodeType === 1 ? target : target && target.parentElement;
+        if (element && element.closest && element.closest(`[${MD_TOC_ATTR}]`)) return false;
+        if (element && element.closest && element.closest('[data-sidebar-right-session]')) return true;
+        if (record.type === 'childList') {
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (node.matches && node.matches('[data-document-markdown],[data-textpreview-state],[data-sidebar-right-session]')) return true;
+            if (node.querySelector && node.querySelector('[data-document-markdown],[data-textpreview-state],[data-sidebar-right-session]')) return true;
+          }
+        }
+        return false;
+      };
+
+      observer = new MutationObserver((records) => {
+        if (records.some(relevant)) schedule();
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      refresh();
+
+      return () => {
+        disposed = true;
+        if (frame !== 0) window.cancelAnimationFrame(frame);
+        if (observer !== null) observer.disconnect();
+        for (const toc of Array.from(document.querySelectorAll(`[${MD_TOC_ATTR}]`))) toc.remove();
+        const style = document.getElementById(MD_TOC_STYLE_ID);
+        if (style !== null) style.remove();
+      };
+    }
+
+    function migrateQuoteDefaultOff() {
+      let attempts = 0;
+      const timer = setInterval(() => {
+        attempts++;
+        try {
+          if (localStorage.getItem(QUOTE_DEFAULT_OFF_MIGRATION_KEY) !== null) {
+            clearInterval(timer);
+            return;
+          }
+          const handle = window.__dshQuote;
+          if (handle !== undefined && handle !== null && typeof handle.setConfig === 'function') {
+            handle.setConfig({ replyByDefault: false });
+            localStorage.setItem(QUOTE_DEFAULT_OFF_MIGRATION_KEY, '1');
+            clearInterval(timer);
+            return;
+          }
+        } catch {
+          /* localStorage/handle 尚未可用 */
+        }
+        if (attempts >= 30) clearInterval(timer);
+      }, 500);
+      return () => clearInterval(timer);
+    }
+
+    function shortcutDefaults(desktopCode, webCode) {
       return {
-        'desktop:windows': { code, modifiers: windows },
-        'desktop:linux': { code, modifiers: windows },
-        'desktop:macos': { code, modifiers: mac },
-        'web:windows': { code, modifiers: windows },
-        'web:macos': { code, modifiers: mac },
+        'desktop:windows': { code: desktopCode, modifiers: ['alt'] },
+        'desktop:linux': { code: desktopCode, modifiers: ['alt'] },
+        'desktop:macos': { code: desktopCode, modifiers: ['alt'] },
+        'web:windows': { code: webCode, modifiers: ['control', 'alt'] },
+        'web:macos': { code: webCode, modifiers: ['meta', 'alt'] },
       };
     }
 
@@ -985,6 +1334,7 @@ window.__ModuleLoader__.load({
           label: '增强当前提示词',
           aliases: ['quick-keys', 'enhance'],
           code: 'KeyE',
+          webCode: 'KeyE',
           run: runQuickPrompt,
         },
         {
@@ -992,14 +1342,15 @@ window.__ModuleLoader__.load({
           label: '侧边快速提问：打开 / 收起',
           aliases: ['quick-keys', 'sidechat'],
           code: 'KeyS',
+          webCode: 'KeyS',
           run: runQuickAsk,
         },
         {
           id: 'quick-keys.toc',
           label: '对话大纲：打开 / 收起',
           aliases: ['quick-keys', 'toc'],
-          code: 'KeyU',
-          extraShift: false,
+          code: 'KeyO',
+          webCode: 'KeyU',
           run: runQuickToc,
         },
       ];
@@ -1010,7 +1361,7 @@ window.__ModuleLoader__.load({
             id: definition.id,
             label: () => definition.label,
             aliases: definition.aliases,
-            defaults: shortcutDefaults(definition.code, definition.extraShift),
+            defaults: shortcutDefaults(definition.code, definition.webCode),
             regions: ['page', 'editable'],
             modals: [],
             resolve: () => ({
@@ -1026,45 +1377,22 @@ window.__ModuleLoader__.load({
       return disposers;
     }
 
-    function ensureQuoteReplyDefault() {
-      let attempts = 0;
-      const timer = setInterval(() => {
-        attempts++;
-        try {
-          if (localStorage.getItem(QUOTE_CONFIG_KEY) !== null) {
-            clearInterval(timer);
-            return;
-          }
-          const handle = window.__dshQuote;
-          if (handle !== undefined && handle !== null && typeof handle.setConfig === 'function') {
-            handle.setConfig({ replyByDefault: true });
-            clearInterval(timer);
-            return;
-          }
-        } catch {
-          /* localStorage/handle 尚未可用 */
-        }
-        if (attempts >= 30) {
-          clearInterval(timer);
-        }
-      }, 500);
-      return () => clearInterval(timer);
-    }
-
     function apply(ctx) {
       const shortcuts = registerShortcuts(ctx);
       ctx.effect(() => shortcuts, 'quick-keys: shortcuts');
-      ctx.effect(() => ensureQuoteReplyDefault(), 'quick-keys: quote default');
+      ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
+      ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
+      ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
     }
 
-    const inject = ['shortcuts'];
+    const inject = ['shortcuts', 'layout', 'sidebarRight'];
     return { name: 'dsh-quick-keys', inject, apply };
     })();
     function apply(ctx) {
       voicePlugin.apply(ctx);
       quickKeysPlugin.apply(ctx);
     }
-    const inject = ['remote', 'slots', 'shortcuts'];
+    const inject = ['remote', 'slots', 'shortcuts', 'layout', 'sidebarRight'];
     return { name: 'dsh-afuli-toolkit', inject, apply };
   },
 });

@@ -1,17 +1,21 @@
 # dsh-afuli-toolkit
 
-一个 DSH NEXT 桌面端工具插件：把连续本地语音输入、常用快捷工具的键盘快捷键，以及引用评论的默认逐条回应设置合在一个包里。
+一个 DSH NEXT 桌面端工具插件：把连续本地语音输入、简单快捷键、`Ctrl+W` 关闭侧边页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
 
-它由两个本地插件合并而来：`dsh-voice-autoenhance`（连续语音）和 `dsh-quick-keys`（快捷键桥接与 quote 默认设置）。未发布过这两个本地包；这个包是它们的首个公开版本。
+它由两个本地插件合并而来：`dsh-voice-autoenhance`（连续语音）和 `dsh-quick-keys`（快捷键桥接、侧边页面关闭、Markdown 目录与 quote 默认项迁移）。
 
 ## 功能
 
-- **连续语音输入**：`Ctrl+Alt+M` 或输入框麦克风图标开始/停止。使用官方语音输入 Bundle 提供的 `remote.speech`；每段默认 30 秒（满足静音条件可提前）转写，结果只追加到输入框，不自动发送、不自动增强。
-- **快捷对话框快捷键**：
-  - `Ctrl+Alt+E`：触发 `dsh-quick-prompt` 的「增强」
-  - `Ctrl+Alt+S`：打开/收起 `dsh-quick-ask` 的侧边快速提问
-  - `Ctrl+Alt+U`：打开/收起 `dsh-quick-toc` 的对话大纲
-- **引用默认回复**：检测到 `dsh-client-ui-quote` 的配置尚未保存时，把 `replyByDefault` 设为 `true`；如果已经保存过设置（包括手动取消），不会覆盖。
+- **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。使用官方语音输入 Bundle 提供的 `remote.speech`；每段默认 30 秒（满足静音条件可提前）转写，结果只追加到输入框，不自动发送、不自动增强。
+- **桌面端快捷键**：
+  - `Alt+E`：触发 `dsh-quick-prompt` 的「增强」
+  - `Alt+S`：打开/收起 `dsh-quick-ask` 的侧边快速提问
+  - `Alt+O`：打开/收起 `dsh-quick-toc` 的对话大纲
+  - `Alt+M`：开始/停止连续语音
+  - Web 端这三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`。
+- **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
+- **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。文档分页加载或切换文件后目录自动更新。
+- **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
 
 ## 依赖
 
@@ -19,7 +23,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供本地 `remote.speech` 服务；语音模型首次使用需启用 Bundle 并下载。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
-- `dsh-client-ui-quote`：默认逐条回应设置；缺少时此功能不生效。
+- `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.2.2-rc.5` / NEXT `2.0.24-next` 为测试基准。
 
 ## 安装
@@ -32,19 +36,24 @@
 安装并启用插件后重启 DSH。快捷键由插件注册，可在 **设置 → 快捷键** 中看到：
 
 ```text
-voice-autoenhance.toggle      Ctrl+Alt+M
-quick-keys.enhance            Ctrl+Alt+E
-quick-keys.sidechat           Ctrl+Alt+S
-quick-keys.toc                Ctrl+Alt+U
+quick-keys.enhance            Alt+E
+quick-keys.sidechat           Alt+S
+quick-keys.toc                Alt+O
+quick-keys.closeSidePage      Ctrl+W
+voice-autoenhance.toggle      Alt+M
 ```
+
+`page.close` 的 Ctrl+W 会被本插件主动解绑，并在本机 `keybindings.json` 中保留；卸载插件后该解绑仍会保留，需要的话可在快捷键设置里手动恢复。
 
 语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认 30 秒 / 20 秒最短片段 / 700 毫秒静音 / 2 次重试。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。
 
 ## 限制
 
 - 语音识别在本地 DSH 进程内完成；使用系统默认麦克风，模型来自官方语音输入 Bundle。长时间后台挂起等行为按页面可见性处理。
-- 快捷键通过点击已加载插件的按钮工作；`dsh-quick-ask`、`dsh-quick-prompt`、`dsh-quick-toc` 改版后如果按钮的标题或 DOM 结构变化，可能需要更新本插件。
+- 快捷键通过点击已加载插件的按钮工作；Markdown 目录通过读取右侧栏预览 DOM 注入。若 `dsh-quick-ask`、`dsh-quick-prompt`、`dsh-quick-toc` 或 DSH 预览 DOM 改版，可能需要更新本插件。
+- Markdown 目录从已加载的内容生成；长文档继续加载后续分页时标题会逐步出现。文件导航器以覆盖模式打开时，目录列会随内容一起隐藏。
 - 官方语音输入的活动区 UI 会被本插件的活动区组件遮蔽；禁用本插件会恢复官方单次语音 UI。
+- 桌面端才会解绑并接管 `Ctrl+W`；Web 端不解绑 `page.close`。
 - 不会自动增强、不会自动发送，也不会修改模型、权限或工作区数据。
 - quote 的本地设置通过 `window.__dshQuote.setConfig(...)` 写入；官方 quote 插件版本变化时需重新验证。
 
