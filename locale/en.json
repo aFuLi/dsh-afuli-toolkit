@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Quick toolkit",
+    "description": "Adds continuous local speech input and keyboard shortcuts for quick-prompt, quick-ask, and quick-toc, plus a default-reply helper for quote."
+  }
+}

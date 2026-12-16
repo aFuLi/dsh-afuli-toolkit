@@ -1,0 +1,58 @@
+{
+  "name": "dsh-afuli-toolkit",
+  "version": "0.1.0",
+  "description": "Continuous local speech input plus keyboard shortcuts for quick-prompt, quick-ask, and quick-toc, and a default-reply helper for quote.",
+  "license": "MIT",
+  "author": "aFuLi",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aFuLi/dsh-afuli-toolkit.git"
+  },
+  "homepage": "https://github.com/aFuLi/dsh-afuli-toolkit#readme",
+  "bugs": {
+    "url": "https://github.com/aFuLi/dsh-afuli-toolkit/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "voice",
+    "speech-to-text",
+    "keyboard",
+    "shortcuts"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "icon": "icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
