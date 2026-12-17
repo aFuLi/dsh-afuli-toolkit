@@ -84,10 +84,25 @@ window.__ModuleLoader__.load({
         .sort((left, right) => right[0].length - left[0].length);
     }
 
+    function escapeVoiceCorrection(text) {
+      return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    // Short Chinese error strings that are prefixes of ordinary words must not fire mid-word.
+    const VOICE_CORRECTION_BLOCK_AFTER = new Map([
+      ['特别栏', '目'],
+      ['快捷界', '面'],
+      ['数据管系', '统'],
+    ]);
+
     function applyVoiceCorrections(text) {
       let corrected = typeof text === 'string' ? text : '';
       for (const [wrong, correct] of loadVoiceCorrections()) {
-        if (corrected.includes(wrong)) corrected = corrected.split(wrong).join(correct);
+        const blockedSuffix = VOICE_CORRECTION_BLOCK_AFTER.get(wrong);
+        const suffix = blockedSuffix ? `|${escapeVoiceCorrection(blockedSuffix)}` : '';
+        // Latin acronyms/words only replace as whole tokens; Chinese terms still work next to Han text.
+        const pattern = new RegExp(`(?<![A-Za-z0-9_])${escapeVoiceCorrection(wrong)}(?![A-Za-z0-9_]${suffix})`, 'g');
+        corrected = corrected.replace(pattern, () => correct);
       }
       return corrected;
     }
@@ -1239,7 +1254,7 @@ window.__ModuleLoader__.load({
         '[data-dsh-md-toc][data-collapsed]{flex:0 0 18px;width:18px;border-right-color:transparent;background:transparent;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-header{justify-content:center;padding:3px 0 0;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-title{display:none;}',
-        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-toggle{width:18px;height:24px;font-size:12px;opacity:.55;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-toggle{width:18px;height:26px;font-size:13px;opacity:.65;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-toggle:hover{opacity:1;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-list{display:none;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-resizer{display:none;}',
@@ -1289,7 +1304,7 @@ window.__ModuleLoader__.load({
       const toggle = toc.querySelector('.dsh-md-toc-toggle');
       if (toggle !== null) {
         toggle.textContent = prefs.collapsed ? '›' : '‹';
-        const label = prefs.collapsed ? '展开目录' : '收起目录';
+        const label = prefs.collapsed ? '展开目录（Alt+T）' : '收起目录（Alt+T）';
         toggle.title = label;
         toggle.setAttribute('aria-label', label);
         toggle.setAttribute('aria-expanded', String(!prefs.collapsed));
@@ -1541,7 +1556,7 @@ window.__ModuleLoader__.load({
 
     function toggleMarkdownToc() {
       if (document.querySelector(`[${MD_TOC_ATTR}]`) === null) {
-        toast('当前没有打开的 Markdown 预览');
+        toast('当前没有可折叠的 Markdown 目录');
         return;
       }
       setMdTocCollapsed(!getMdTocPrefs().collapsed);
