@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "快捷工具箱",
-    "description": "提供带本地术语纠正的连续语音输入、Alt 快捷键（含 Markdown 目录折叠的 Alt+T）、Ctrl+W 关闭侧边页面和可折叠可拖宽的 Markdown 预览目录，并关闭 quote 默认逐条回应。"
+    "description": "提供带本地术语纠正、在当前光标位置插入的连续语音输入，Alt 快捷键（含 Markdown 目录折叠的 Alt+T）、Ctrl+W 关闭侧边页面和可折叠可拖宽的 Markdown 预览目录，并关闭 quote 默认逐条回应。"
   }
 }

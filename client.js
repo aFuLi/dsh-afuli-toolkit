@@ -434,18 +434,20 @@ window.__ModuleLoader__.load({
       return previous + ' ' + next;
     }
 
-    function appendText(text) {
+    function insertAtCursor(text) {
       const clean = String(text || '').trim();
       if (clean === '') return true;
 
-      if (inputActions && typeof inputActions.setDraft === 'function') {
+      if (
+        inputActions &&
+        typeof inputActions.captureInsertion === 'function' &&
+        typeof inputActions.insertText === 'function'
+      ) {
         try {
-          const next = joinText(typeof latestDraft === 'string' ? latestDraft : '', clean);
-          inputActions.setDraft(next);
-          latestDraft = next;
-          return true;
+          const span = inputActions.captureInsertion();
+          return inputActions.insertText(clean, span) === true;
         } catch {
-          /* 桥接失败时走 DOM */
+          return false;
         }
       }
 
@@ -453,15 +455,24 @@ window.__ModuleLoader__.load({
       if (element === null) return false;
       try {
         if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
-          const next = joinText(readValue(element), clean);
+          const value = readValue(element);
+          const start = typeof element.selectionStart === 'number' ? element.selectionStart : value.length;
+          const end = typeof element.selectionEnd === 'number' ? element.selectionEnd : start;
+          const next = value.slice(0, start) + clean + value.slice(end);
           setNativeValue(element, next);
+          try {
+            element.setSelectionRange(start + clean.length, start + clean.length);
+          } catch {
+            /* 光标定位失败时忽略 */
+          }
           return true;
         }
         if (element.isContentEditable === true) {
-          const next = joinText(readValue(element), clean);
-          element.textContent = next;
-          element.dispatchEvent(new Event('input', { bubbles: true }));
-          return true;
+          element.focus();
+          if (typeof document.execCommand === 'function') {
+            return document.execCommand('insertText', false, clean) === true;
+          }
+          return false;
         }
       } catch {
         return false;
@@ -766,7 +777,7 @@ window.__ModuleLoader__.load({
           try {
             const text = await transcribeWithRetry(item);
             if (!disposed && typeof text === 'string' && text.trim() !== '') {
-              if (appendText(text.trim())) writtenChunks++;
+              if (insertAtCursor(text.trim())) writtenChunks++;
               else failedChunks++;
             }
           } catch {
