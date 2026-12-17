@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Quick toolkit",
-    "description": "Adds continuous speech input, Alt shortcuts, Ctrl+W side-page close, a collapsible and resizable Markdown preview outline, and turns off the quote reply-by-default preference once."
+    "description": "Adds continuous speech input with local glossary corrections, Alt shortcuts including Alt+T to collapse the Markdown outline, Ctrl+W side-page close, a collapsible and resizable Markdown preview outline, and turns off the quote reply-by-default preference once."
   }
 }

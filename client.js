@@ -21,6 +21,77 @@ window.__ModuleLoader__.load({
       return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
     }
 
+    const VOICE_CORRECTIONS_KEY = 'dsh-voice-continuous:corrections:v1';
+    // Generic, unambiguous field-term fixes. Personal names/companies live only in localStorage.
+    const VOICE_CORRECTIONS = [
+      ["MCPA", "MCP"],
+      ["MCC", "MLCC"],
+      ["储能电机质陶瓷", "储能介质陶瓷"],
+      ["不能电介质陶瓷", "储能介质陶瓷"],
+      ["微波级陶瓷", "微波介质陶瓷"],
+      ["MCC 精细粉体", "MLCC 精细粉体"],
+      ["宽金带半导体", "宽禁带半导体"],
+      ["宽进来半导体", "宽禁带半导体"],
+      ["界灭热管理", "界面热管理"],
+      ["辐射智能涂料", "辐射制冷涂料"],
+      ["物能仓储", "物流仓储"],
+      ["自主事业平台", "自主实验平台"],
+      ["自实平台", "自主实验平台"],
+      ["智人体", "智能体"],
+      ["多智人体系统", "多智能体系统"],
+      ["多智人体框架", "多智能体框架"],
+      ["数据管系", "数据管道"],
+      ["狩猎句化", "收敛规划"],
+      ["可验任性", "技术可验证性"],
+      ["持续付会", "持续付费"],
+      ["DC哈尼斯", "DSH"],
+      ["dhoney", "DSH"],
+      ["特别栏", "侧边栏"],
+      ["MG文档", "Markdown 文档"],
+      ["快捷界", "快捷键"],
+      ["findall", "find-all"],
+      ["烦盗尔", "find-all"],
+      ["pick talk", "quick-toc"],
+      ["two kit", "toolkit"],
+      ["geit", "GitHub"],
+      ["fo号壳", "fork"],
+      ["fok", "fork"],
+      ["contrl", "Ctrl"],
+      ["conttrol", "Ctrl"],
+      ["cttrol", "Ctrl"],
+    ];
+
+    function loadVoiceCorrections() {
+      const corrections = new Map(VOICE_CORRECTIONS);
+      try {
+        const raw = localStorage.getItem(VOICE_CORRECTIONS_KEY);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          const extra = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.replacements) ? parsed.replacements : [];
+          for (const entry of extra) {
+            if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string') {
+              corrections.set(entry[0], entry[1]);
+            } else if (entry && typeof entry.wrong === 'string' && typeof entry.correct === 'string') {
+              corrections.set(entry.wrong, entry.correct);
+            }
+          }
+        }
+      } catch {
+        /* Ignore a broken local correction table and keep the built-in one. */
+      }
+      return Array.from(corrections.entries())
+        .filter(([wrong, correct]) => wrong.length > 0 && correct.length > 0 && wrong !== correct)
+        .sort((left, right) => right[0].length - left[0].length);
+    }
+
+    function applyVoiceCorrections(text) {
+      let corrected = typeof text === 'string' ? text : '';
+      for (const [wrong, correct] of loadVoiceCorrections()) {
+        if (corrected.includes(wrong)) corrected = corrected.split(wrong).join(correct);
+      }
+      return corrected;
+    }
+
     function loadConfig() {
       const config = { ...CONFIG_DEFAULTS };
       try {
@@ -659,7 +730,8 @@ window.__ModuleLoader__.load({
             const message = result && result.error && result.error.message ? result.error.message : '识别失败';
             throw new Error(message);
           }
-          return result.value && typeof result.value.text === 'string' ? result.value.text : '';
+          const transcribed = result.value && typeof result.value.text === 'string' ? result.value.text : '';
+          return applyVoiceCorrections(transcribed);
         } catch (error) {
           lastError = error;
           if (attempt < config.maxRetries) await sleep(600 * (attempt + 1));
@@ -847,6 +919,7 @@ window.__ModuleLoader__.load({
     const quickKeysPlugin = (() => {
     'use strict';
 
+    // Markdown TOC: collapse, resize, shortcut, small collapsed rail.
     const QUOTE_DEFAULT_OFF_MIGRATION_KEY = 'dsh-quick-keys:quote-default-off:v1';
     const MD_TOC_ATTR = 'data-dsh-md-toc';
     const MD_TOC_STYLE_ID = 'dsh-md-toc-style';
@@ -1163,14 +1236,13 @@ window.__ModuleLoader__.load({
         '[data-dsh-md-toc] .dsh-md-toc-resizer{position:absolute;top:0;right:0;bottom:0;width:5px;cursor:col-resize;touch-action:none;z-index:2;}',
         '[data-dsh-md-toc] .dsh-md-toc-resizer::after{content:"";position:absolute;top:0;bottom:0;right:1px;width:1px;background:transparent;}',
         '[data-dsh-md-toc] .dsh-md-toc-resizer:hover::after,[data-dsh-md-toc][data-resizing] .dsh-md-toc-resizer::after{background:var(--dsw-alias-border-l1,var(--dsw-alias-border-l2));}',
-        '[data-dsh-md-toc][data-collapsed]{flex:0 0 34px;width:34px;}',
-        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-header{justify-content:center;padding:6px 0 0;}',
+        '[data-dsh-md-toc][data-collapsed]{flex:0 0 18px;width:18px;border-right-color:transparent;background:transparent;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-header{justify-content:center;padding:3px 0 0;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-title{display:none;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-toggle{width:18px;height:24px;font-size:12px;opacity:.55;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-toggle:hover{opacity:1;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-list{display:none;}',
         '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-resizer{display:none;}',
-        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail{display:flex;flex:1 1 auto;min-height:0;align-items:flex-start;justify-content:center;padding:8px 0;border:0;border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;line-height:1;letter-spacing:.12em;writing-mode:vertical-rl;text-orientation:upright;white-space:nowrap;overflow:hidden;cursor:pointer;}',
-        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail:hover{color:var(--dsw-alias-label-primary);}',
-        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}',
       ].join('');
       document.head.appendChild(style);
     }
@@ -1467,14 +1539,25 @@ window.__ModuleLoader__.load({
       return () => clearInterval(timer);
     }
 
+    function toggleMarkdownToc() {
+      if (document.querySelector(`[${MD_TOC_ATTR}]`) === null) {
+        toast('当前没有打开的 Markdown 预览');
+        return;
+      }
+      setMdTocCollapsed(!getMdTocPrefs().collapsed);
+    }
+
     function shortcutDefaults(desktopCode, webCode) {
-      return {
+      const defaults = {
         'desktop:windows': { code: desktopCode, modifiers: ['alt'] },
         'desktop:linux': { code: desktopCode, modifiers: ['alt'] },
         'desktop:macos': { code: desktopCode, modifiers: ['alt'] },
-        'web:windows': { code: webCode, modifiers: ['control', 'alt'] },
-        'web:macos': { code: webCode, modifiers: ['meta', 'alt'] },
       };
+      if (webCode) {
+        defaults['web:windows'] = { code: webCode, modifiers: ['control', 'alt'] };
+        defaults['web:macos'] = { code: webCode, modifiers: ['meta', 'alt'] };
+      }
+      return defaults;
     }
 
     function registerShortcuts(ctx) {
@@ -1507,6 +1590,13 @@ window.__ModuleLoader__.load({
           code: 'KeyO',
           webCode: 'KeyU',
           run: runQuickToc,
+        },
+        {
+          id: 'quick-keys.markdownToc',
+          label: 'Markdown 预览目录：折叠 / 展开',
+          aliases: ['quick-keys', 'markdown toc', 'markdown outline'],
+          code: 'KeyT',
+          run: toggleMarkdownToc,
         },
       ];
       const disposers = [];

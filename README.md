@@ -8,14 +8,16 @@
 
 - **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。使用官方语音输入 Bundle 提供的 `remote.speech`；每段默认 30 秒（满足静音条件可提前）转写，结果只追加到输入框，不自动发送、不自动增强。
   - **注意 DSH 0.3 的默认识别器变化**：官方语音输入 Bundle 的默认值从本地 SenseVoice 改为 `auto`；有 DeepSeek 账号或 API Key 时会走云端并计费。要继续使用本地 SenseVoice，请在 profile 的 `speech-to-text` 配置中设置 `defaultProvider: sensevoice-local`（新设备提示词已包含）。
+  - **本地术语纠正**：每片转写结果进入输入框前，先用内置的通用高置信映射纠正误识别（如 `MCPA → MCP`、`MCC → MLCC`、`智人体 → 智能体`、`数据管系 → 数据管道`、`findall → find-all`）。不调用额外模型，不增加费用；有歧义的实验/实业/事业、主动/被动等不自动替换。个人补充词表保存在本机 `localStorage` 的 `dsh-voice-continuous:corrections:v1`，不随包公开。
 - **桌面端快捷键**：
   - `Alt+E`：触发 `dsh-quick-prompt` 的「增强」
   - `Alt+S`：打开/收起 `dsh-quick-ask` 的侧边快速提问
   - `Alt+O`：打开/收起 `dsh-quick-toc` 的对话大纲
+  - `Alt+T`：折叠/展开右侧 Markdown 预览目录（仅桌面端）
   - `Alt+M`：开始/停止连续语音
-  - Web 端这三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`。
+  - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 仅桌面端注册，不占浏览器默认键。
 - **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
-- **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角可折叠成 34px 的竖条，拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
+- **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
 
 ## 依赖
@@ -40,13 +42,14 @@
 quick-keys.enhance            Alt+E
 quick-keys.sidechat           Alt+S
 quick-keys.toc                Alt+O
+quick-keys.markdownToc        Alt+T
 quick-keys.closeSidePage      Ctrl+W
 voice-autoenhance.toggle      Alt+M
 ```
 
 `page.close` 的 Ctrl+W 会被本插件主动解绑，并在本机 `keybindings.json` 中保留；卸载插件后该解绑仍会保留，需要的话可在快捷键设置里手动恢复。
 
-语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认 30 秒 / 20 秒最短片段 / 700 毫秒静音 / 2 次重试。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。
+语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认 30 秒 / 20 秒最短片段 / 700 毫秒静音 / 2 次重试。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
 
 ## 限制
 
