@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "快捷工具箱",
-    "description": "提供连续本地语音输入、Alt 快捷键、Ctrl+W 关闭侧边页面和 Markdown 预览目录，并关闭 quote 默认逐条回应。"
+    "description": "提供连续语音输入、Alt 快捷键、Ctrl+W 关闭侧边页面和可折叠、可拖宽的 Markdown 预览目录，并关闭 quote 默认逐条回应。"
   }
 }

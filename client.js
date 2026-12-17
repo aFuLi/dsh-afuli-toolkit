@@ -850,6 +850,11 @@ window.__ModuleLoader__.load({
     const QUOTE_DEFAULT_OFF_MIGRATION_KEY = 'dsh-quick-keys:quote-default-off:v1';
     const MD_TOC_ATTR = 'data-dsh-md-toc';
     const MD_TOC_STYLE_ID = 'dsh-md-toc-style';
+    const MD_TOC_PREFS_KEY = 'dsh-quick-keys:markdown-toc:prefs:v1';
+    const MD_TOC_DEFAULT_WIDTH = 200;
+    const MD_TOC_MIN_WIDTH = 120;
+    const MD_TOC_MAX_WIDTH = 420;
+    let mdTocPrefs = null;
     let toastElement = null;
     let toastTimer = null;
 
@@ -1144,14 +1149,91 @@ window.__ModuleLoader__.load({
       const style = document.createElement('style');
       style.id = MD_TOC_STYLE_ID;
       style.textContent = [
-        '[data-dsh-md-toc]{order:-1;flex:0 0 200px;width:200px;min-width:0;height:100%;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;border-right:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--dsh-content-font-family,inherit);font-size:12px;line-height:1.45;}',
-        '[data-dsh-md-toc] .dsh-md-toc-title{flex:none;padding:11px 12px 7px;font-weight:600;color:var(--dsw-alias-label-secondary);letter-spacing:.02em;}',
+        '[data-dsh-md-toc]{order:-1;position:relative;flex:0 0 var(--dsh-md-toc-width,200px);width:var(--dsh-md-toc-width,200px);min-width:0;height:100%;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;border-right:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--dsh-content-font-family,inherit);font-size:11px;line-height:1.4;}',
+        '[data-dsh-md-toc] .dsh-md-toc-header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 12px 4px 10px;}',
+        '[data-dsh-md-toc] .dsh-md-toc-title{flex:1 1 auto;min-width:0;padding:0;font-weight:600;color:var(--dsw-alias-label-secondary);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+        '[data-dsh-md-toc] .dsh-md-toc-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:15px;line-height:1;cursor:pointer;}',
+        '[data-dsh-md-toc] .dsh-md-toc-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));}',
+        '[data-dsh-md-toc] .dsh-md-toc-toggle:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}',
+        '[data-dsh-md-toc] .dsh-md-toc-rail{display:none;}',
         '[data-dsh-md-toc] .dsh-md-toc-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 6px 12px;}',
-        '[data-dsh-md-toc] .dsh-md-toc-item{display:block;box-sizing:border-box;width:100%;margin:0;padding:4px 8px 4px calc(8px + var(--dsh-md-toc-depth,0) * 12px);border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;line-height:1.45;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}',
+        '[data-dsh-md-toc] .dsh-md-toc-item{display:block;box-sizing:border-box;width:100%;margin:0;padding:3px 6px 3px calc(6px + var(--dsh-md-toc-depth,0) * 8px);border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;line-height:1.4;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}',
         '[data-dsh-md-toc] .dsh-md-toc-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));}',
         '[data-dsh-md-toc] .dsh-md-toc-item:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}',
+        '[data-dsh-md-toc] .dsh-md-toc-resizer{position:absolute;top:0;right:0;bottom:0;width:5px;cursor:col-resize;touch-action:none;z-index:2;}',
+        '[data-dsh-md-toc] .dsh-md-toc-resizer::after{content:"";position:absolute;top:0;bottom:0;right:1px;width:1px;background:transparent;}',
+        '[data-dsh-md-toc] .dsh-md-toc-resizer:hover::after,[data-dsh-md-toc][data-resizing] .dsh-md-toc-resizer::after{background:var(--dsw-alias-border-l1,var(--dsw-alias-border-l2));}',
+        '[data-dsh-md-toc][data-collapsed]{flex:0 0 34px;width:34px;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-header{justify-content:center;padding:6px 0 0;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-title{display:none;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-list{display:none;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-resizer{display:none;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail{display:flex;flex:1 1 auto;min-height:0;align-items:flex-start;justify-content:center;padding:8px 0;border:0;border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;line-height:1;letter-spacing:.12em;writing-mode:vertical-rl;text-orientation:upright;white-space:nowrap;overflow:hidden;cursor:pointer;}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail:hover{color:var(--dsw-alias-label-primary);}',
+        '[data-dsh-md-toc][data-collapsed] .dsh-md-toc-rail:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}',
       ].join('');
       document.head.appendChild(style);
+    }
+
+    function clampMdTocWidth(width) {
+      const numeric = Number(width);
+      if (!Number.isFinite(numeric)) return MD_TOC_DEFAULT_WIDTH;
+      return Math.min(MD_TOC_MAX_WIDTH, Math.max(MD_TOC_MIN_WIDTH, Math.round(numeric)));
+    }
+
+    function loadMdTocPrefs() {
+      let width = MD_TOC_DEFAULT_WIDTH;
+      let collapsed = false;
+      try {
+        const raw = localStorage.getItem(MD_TOC_PREFS_KEY);
+        if (raw !== null) {
+          const data = JSON.parse(raw);
+          if (data && data.width !== undefined) width = clampMdTocWidth(data.width);
+          if (data && data.collapsed === true) collapsed = true;
+        }
+      } catch {
+        /* 偏好损坏时用默认值 */
+      }
+      return { width, collapsed };
+    }
+
+    function saveMdTocPrefs() {
+      try {
+        if (mdTocPrefs !== null) localStorage.setItem(MD_TOC_PREFS_KEY, JSON.stringify(mdTocPrefs));
+      } catch {
+        /* 无法保存时仍保留本次会话中的尺寸 */
+      }
+    }
+
+    function getMdTocPrefs() {
+      if (mdTocPrefs === null) mdTocPrefs = loadMdTocPrefs();
+      return mdTocPrefs;
+    }
+
+    function applyMdTocPrefs(toc) {
+      const prefs = getMdTocPrefs();
+      toc.style.setProperty('--dsh-md-toc-width', `${prefs.width}px`);
+      toc.toggleAttribute('data-collapsed', prefs.collapsed);
+      const toggle = toc.querySelector('.dsh-md-toc-toggle');
+      if (toggle !== null) {
+        toggle.textContent = prefs.collapsed ? '›' : '‹';
+        const label = prefs.collapsed ? '展开目录' : '收起目录';
+        toggle.title = label;
+        toggle.setAttribute('aria-label', label);
+        toggle.setAttribute('aria-expanded', String(!prefs.collapsed));
+      }
+      const resizer = toc.querySelector('.dsh-md-toc-resizer');
+      if (resizer !== null) resizer.setAttribute('aria-valuenow', String(prefs.width));
+    }
+
+    function applyAllMdTocPrefs() {
+      for (const toc of Array.from(document.querySelectorAll(`[${MD_TOC_ATTR}]`))) applyMdTocPrefs(toc);
+    }
+
+    function setMdTocCollapsed(collapsed) {
+      mdTocPrefs = { ...getMdTocPrefs(), collapsed: Boolean(collapsed) };
+      saveMdTocPrefs();
+      applyAllMdTocPrefs();
     }
 
     function headingText(heading) {
@@ -1198,13 +1280,83 @@ window.__ModuleLoader__.load({
         toc = document.createElement('nav');
         toc.setAttribute(MD_TOC_ATTR, '');
         toc.setAttribute('aria-label', 'Markdown 目录');
+        const header = document.createElement('div');
+        header.className = 'dsh-md-toc-header';
         const title = document.createElement('div');
         title.className = 'dsh-md-toc-title';
         title.textContent = '目录';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'dsh-md-toc-toggle';
+        toggle.addEventListener('click', () => setMdTocCollapsed(!getMdTocPrefs().collapsed));
+        header.appendChild(title);
+        header.appendChild(toggle);
+        const rail = document.createElement('button');
+        rail.type = 'button';
+        rail.className = 'dsh-md-toc-rail';
+        rail.textContent = '目录';
+        rail.title = '展开目录';
+        rail.setAttribute('aria-label', '展开目录');
+        rail.addEventListener('click', () => setMdTocCollapsed(false));
         const list = document.createElement('div');
         list.className = 'dsh-md-toc-list';
-        toc.appendChild(title);
+        const resizer = document.createElement('div');
+        resizer.className = 'dsh-md-toc-resizer';
+        resizer.setAttribute('role', 'separator');
+        resizer.setAttribute('aria-orientation', 'vertical');
+        resizer.setAttribute('aria-label', '调整目录宽度');
+        resizer.setAttribute('aria-valuemin', String(MD_TOC_MIN_WIDTH));
+        resizer.setAttribute('aria-valuemax', String(MD_TOC_MAX_WIDTH));
+        resizer.setAttribute('tabindex', '0');
+        resizer.title = '拖动调整目录宽度';
+        resizer.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const pointerId = event.pointerId;
+          const startX = event.clientX;
+          const startWidth = toc.getBoundingClientRect().width;
+          try {
+            resizer.setPointerCapture(pointerId);
+          } catch {
+            /* 某些环境不支持 pointer capture，window 监听仍可工作 */
+          }
+          toc.setAttribute('data-resizing', '');
+          const move = (moveEvent) => {
+            if (moveEvent.pointerId !== pointerId) return;
+            const width = clampMdTocWidth(startWidth + moveEvent.clientX - startX);
+            if (width === getMdTocPrefs().width) return;
+            mdTocPrefs = { ...getMdTocPrefs(), width };
+            applyAllMdTocPrefs();
+          };
+          const finish = (finishEvent) => {
+            if (finishEvent && finishEvent.pointerId !== pointerId) return;
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', finish);
+            window.removeEventListener('pointercancel', finish);
+            try {
+              resizer.releasePointerCapture(pointerId);
+            } catch {
+              /* 忽略释放失败 */
+            }
+            toc.removeAttribute('data-resizing');
+            saveMdTocPrefs();
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', finish);
+          window.addEventListener('pointercancel', finish);
+        });
+        resizer.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const delta = event.key === 'ArrowRight' ? 12 : -12;
+          mdTocPrefs = { ...getMdTocPrefs(), width: clampMdTocWidth(getMdTocPrefs().width + delta) };
+          saveMdTocPrefs();
+          applyAllMdTocPrefs();
+        });
+        toc.appendChild(header);
+        toc.appendChild(rail);
         toc.appendChild(list);
+        toc.appendChild(resizer);
         content.appendChild(toc);
       }
       const signature = headings.map((heading) => `${heading.tagName}:${headingText(heading)}`).join('\n');
@@ -1228,10 +1380,12 @@ window.__ModuleLoader__.load({
         item.addEventListener('click', () => jumpToMarkdownHeading(preview, heading));
         list.appendChild(item);
       }
+      applyMdTocPrefs(toc);
     }
 
     function setupMarkdownToc() {
       ensureMdTocStyle();
+      mdTocPrefs = loadMdTocPrefs();
       let frame = 0;
       let disposed = false;
       let observer = null;
@@ -1285,6 +1439,7 @@ window.__ModuleLoader__.load({
         for (const toc of Array.from(document.querySelectorAll(`[${MD_TOC_ATTR}]`))) toc.remove();
         const style = document.getElementById(MD_TOC_STYLE_ID);
         if (style !== null) style.remove();
+        mdTocPrefs = null;
       };
     }
 
