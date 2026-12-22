@@ -945,6 +945,8 @@ window.__ModuleLoader__.load({
     const quickKeysPlugin = (() => {
     'use strict';
 
+    const react = require('react');
+
     // Markdown TOC: collapse, resize, shortcut, small collapsed rail.
     const QUOTE_DEFAULT_OFF_MIGRATION_KEY = 'dsh-quick-keys:quote-default-off:v1';
     const MD_TOC_ATTR = 'data-dsh-md-toc';
@@ -953,6 +955,17 @@ window.__ModuleLoader__.load({
     const MD_TOC_DEFAULT_WIDTH = 200;
     const MD_TOC_MIN_WIDTH = 120;
     const MD_TOC_MAX_WIDTH = 420;
+    const COMPLETION_SOUND_PREFS_KEY = 'dsh-quick-keys:completion-sound:v1';
+    const COMPLETION_SOUND_STYLE_ID = 'dsh-quick-keys-completion-sound-style';
+    const COMPLETION_SOUND_CHOICES = [
+      { id: 'chime', label: '清脆双音' },
+      { id: 'bell', label: '圆润铃音' },
+      { id: 'soft', label: '柔和双音' },
+      { id: 'beep', label: '短促单音' },
+    ];
+    const COMPLETION_SOUND_IDS = new Set(COMPLETION_SOUND_CHOICES.map((choice) => choice.id));
+    const COMPLETION_SOUND_DEFAULTS = Object.freeze({ enabled: true, sound: 'chime', volume: 60 });
+    let completionAudioContext = null;
     let mdTocPrefs = null;
     let toastElement = null;
     let toastTimer = null;
@@ -1690,23 +1703,346 @@ window.__ModuleLoader__.load({
       };
     }
 
+    function middleClickFileButton(event) {
+      if (event.button !== 1) return null;
+      const target = event.target;
+      if (!(target instanceof Element)) return null;
+      const button = target.closest('button');
+      if (button === null || button.disabled || button.hasAttribute('download')) return null;
+      const classNames = typeof button.className === 'string' ? button.className.split(/\s+/u) : [];
+      const isFileButton = classNames.some((name) => (
+        name === 'fileLink' || name.endsWith('_fileLink')
+        || name === 'fileTargetLink' || name.endsWith('_fileTargetLink')
+      ));
+      if (!isFileButton) return null;
+      const title = button.getAttribute('title');
+      let path = typeof title === 'string' && title.trim() !== '' ? title.trim() : null;
+      if (path === null) {
+        // Tool-row file links keep the path in their text/closure instead of a title.
+        // Use the readable label only when it is already an unambiguous path-like token.
+        const label = (button.textContent || '').trim();
+        if (
+          label.length > 0 && label.length <= 500
+          && !/\s/u.test(label)
+          && (label.includes('/') || label.includes('\\') || /\.[A-Za-z0-9]{1,12}$/u.test(label))
+        ) {
+          path = label;
+        }
+      }
+      if (path === null) return null;
+      return { button, path };
+    }
+
+    function currentSessionId(ctx) {
+      try {
+        const current = ctx.get('uiSession')?.adapter?.current?.getSnapshot?.();
+        return current && typeof current.key === 'string' ? current.key : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function isAbsoluteHostPath(path) {
+      return /^[a-z]:[\\/]/i.test(path) || path.startsWith('\\\\') || path.startsWith('/');
+    }
+
+    async function openFileInDefaultApp(ctx, path) {
+      const remote = typeof ctx.get === 'function' ? ctx.get('remote') : undefined;
+      const desktopFiles = remote && remote.desktopFiles;
+      if (!desktopFiles || typeof desktopFiles.open !== 'function') {
+        toast('默认应用打开服务尚未就绪');
+        return;
+      }
+      let absolute = path;
+      if (!isAbsoluteHostPath(absolute)) {
+        const sessionId = currentSessionId(ctx);
+        if (sessionId === null || !remote.workspaceFiles || typeof remote.workspaceFiles.stat !== 'function') {
+          toast('无法解析这个文件链接的路径');
+          return;
+        }
+        try {
+          const result = await remote.workspaceFiles.stat(sessionId, absolute, new AbortController().signal);
+          if (result && result.ok === true && result.value && typeof result.value.absolutePath === 'string') {
+            absolute = result.value.absolutePath;
+          } else {
+            toast('无法解析这个文件链接的路径');
+            return;
+          }
+        } catch {
+          toast('无法解析这个文件链接的路径');
+          return;
+        }
+      }
+      try {
+        const result = await desktopFiles.open({ path: absolute });
+        if (result && result.ok === true) return;
+        const message = result && result.error && typeof result.error.message === 'string' ? result.error.message : '';
+        toast(message ? '打开文件失败：' + message : '打开文件失败');
+      } catch (error) {
+        toast('打开文件失败：' + String(error && error.message ? error.message : error));
+      }
+    }
+
+    function setupMiddleClickFileLinks(ctx) {
+      const onMouseDown = (event) => {
+        if (middleClickFileButton(event) !== null) event.preventDefault();
+      };
+      const onAuxClick = (event) => {
+        const file = middleClickFileButton(event);
+        if (file === null) return;
+        event.preventDefault();
+        void openFileInDefaultApp(ctx, file.path);
+      };
+      document.addEventListener('mousedown', onMouseDown, true);
+      document.addEventListener('auxclick', onAuxClick, true);
+      return () => {
+        document.removeEventListener('mousedown', onMouseDown, true);
+        document.removeEventListener('auxclick', onAuxClick, true);
+      };
+    }
+
+    function normalizeCompletionSoundPrefs(input) {
+      const source = input && typeof input === 'object' ? input : {};
+      const volume = Number(source.volume);
+      return {
+        enabled: typeof source.enabled === 'boolean' ? source.enabled : COMPLETION_SOUND_DEFAULTS.enabled,
+        sound: typeof source.sound === 'string' && COMPLETION_SOUND_IDS.has(source.sound) ? source.sound : COMPLETION_SOUND_DEFAULTS.sound,
+        volume: Number.isFinite(volume)
+          ? Math.min(100, Math.max(0, Math.round(volume)))
+          : COMPLETION_SOUND_DEFAULTS.volume,
+      };
+    }
+
+    function loadCompletionSoundPrefs() {
+      try {
+        const raw = localStorage.getItem(COMPLETION_SOUND_PREFS_KEY);
+        if (raw !== null) return normalizeCompletionSoundPrefs(JSON.parse(raw));
+      } catch {
+        /* 设置损坏时使用默认值 */
+      }
+      return { ...COMPLETION_SOUND_DEFAULTS };
+    }
+
+    function saveCompletionSoundPrefs(input) {
+      const prefs = normalizeCompletionSoundPrefs(input);
+      try {
+        localStorage.setItem(COMPLETION_SOUND_PREFS_KEY, JSON.stringify(prefs));
+      } catch {
+        /* 无法持久化时仍应用本次设置 */
+      }
+      return prefs;
+    }
+
+    function ensureCompletionAudioContext() {
+      try {
+        if (completionAudioContext === null) {
+          const AudioCtor = window.AudioContext || window.webkitAudioContext;
+          if (typeof AudioCtor !== 'function') return null;
+          completionAudioContext = new AudioCtor();
+        }
+        if (completionAudioContext.state === 'suspended') {
+          void completionAudioContext.resume().catch(() => {});
+        }
+        return completionAudioContext;
+      } catch {
+        return null;
+      }
+    }
+
+    function closeCompletionAudioContext() {
+      const context = completionAudioContext;
+      completionAudioContext = null;
+      try {
+        if (context !== null && typeof context.close === 'function') void context.close().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+
+    function scheduleCompletionTone(context, start, frequency, duration, peak, type) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type || 'sine';
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.onended = () => {
+        try {
+          oscillator.disconnect();
+          gain.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
+      oscillator.start(start);
+      oscillator.stop(start + duration + 0.03);
+    }
+
+    function playCompletionSound(sound, volume) {
+      const prefs = normalizeCompletionSoundPrefs({ sound, volume, enabled: true });
+      if (prefs.volume <= 0) return;
+      const context = ensureCompletionAudioContext();
+      if (context === null) return;
+      const factor = prefs.volume / 100;
+      const start = context.currentTime + 0.04;
+      const tone = (offset, frequency, duration, peak, type) => {
+        scheduleCompletionTone(context, start + offset, frequency, duration, peak * factor, type);
+      };
+      if (prefs.sound === 'bell') {
+        tone(0, 659.25, 0.55, 0.17, 'sine');
+        tone(0, 1318.51, 0.28, 0.055, 'sine');
+      } else if (prefs.sound === 'soft') {
+        tone(0, 523.25, 0.28, 0.15, 'sine');
+        tone(0.18, 392, 0.42, 0.16, 'sine');
+      } else if (prefs.sound === 'beep') {
+        tone(0, 880, 0.2, 0.16, 'sine');
+      } else {
+        tone(0, 783.99, 0.2, 0.18, 'sine');
+        tone(0.14, 1046.5, 0.34, 0.2, 'sine');
+      }
+    }
+
+    function setupCompletionSound(ctx) {
+      const uiSession = typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined;
+      const status = (uiSession && uiSession.sessionStatus) || (typeof ctx.get === 'function' ? ctx.get('uiSession.sessionStatus') : undefined);
+      if (!status || typeof status.getSnapshot !== 'function' || typeof status.subscribe !== 'function') {
+        return () => {};
+      }
+      const previous = new Map();
+      for (const [id, state] of status.getSnapshot()) previous.set(id, !!(state && state.running));
+      const onChange = () => {
+        const next = new Map();
+        for (const [id, state] of status.getSnapshot()) next.set(id, !!(state && state.running));
+        for (const [id, wasRunning] of previous) {
+          if (!wasRunning || next.get(id) !== false) continue;
+          if (currentSessionId(ctx) !== id) continue;
+          const prefs = loadCompletionSoundPrefs();
+          if (prefs.enabled) playCompletionSound(prefs.sound, prefs.volume);
+        }
+        previous.clear();
+        for (const [id, running] of next) previous.set(id, running);
+      };
+      const unsubscribe = status.subscribe(onChange);
+      const unlock = () => {
+        if (loadCompletionSoundPrefs().enabled) ensureCompletionAudioContext();
+      };
+      document.addEventListener('pointerdown', unlock, true);
+      document.addEventListener('keydown', unlock, true);
+      return () => {
+        unsubscribe();
+        document.removeEventListener('pointerdown', unlock, true);
+        document.removeEventListener('keydown', unlock, true);
+        closeCompletionAudioContext();
+      };
+    }
+
+    function ensureCompletionSoundStyle() {
+      if (document.getElementById(COMPLETION_SOUND_STYLE_ID) !== null) return;
+      const style = document.createElement('style');
+      style.id = COMPLETION_SOUND_STYLE_ID;
+      style.textContent = [
+        '.dsh-quick-keys-sound-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:16px 0;border-bottom:.5px solid var(--dsw-alias-border-l2);}',
+        '.dsh-quick-keys-sound-copy{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px;}',
+        '.dsh-quick-keys-sound-title{font-size:14px;font-weight:400;line-height:22px;color:var(--dsw-alias-label-primary);}',
+        '.dsh-quick-keys-sound-desc{font-size:12px;font-weight:400;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
+        '.dsh-quick-keys-sound-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 10px;}',
+        '.dsh-quick-keys-sound-check,.dsh-quick-keys-sound-volume{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:nowrap;}',
+        '.dsh-quick-keys-sound-select,.dsh-quick-keys-sound-preview{height:32px;box-sizing:border-box;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;}',
+        '.dsh-quick-keys-sound-preview{cursor:pointer;}',
+        '.dsh-quick-keys-sound-preview:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+        '.dsh-quick-keys-sound-range{width:84px;accent-color:var(--dsw-alias-state-business-primary);}',
+      ].join('');
+      document.head.appendChild(style);
+    }
+
+    function CompletionSoundSettingRow() {
+      const [prefs, setPrefs] = react.useState(() => loadCompletionSoundPrefs());
+      const update = (patch, preview = false) => {
+        const next = saveCompletionSoundPrefs({ ...prefs, ...patch });
+        setPrefs(next);
+        if (preview) playCompletionSound(next.sound, next.volume);
+      };
+      const children = [
+        react.createElement('div', { key: 'copy', className: 'dsh-quick-keys-sound-copy' },
+          react.createElement('div', { className: 'dsh-quick-keys-sound-title' }, '对话完成提示音'),
+          react.createElement('div', { className: 'dsh-quick-keys-sound-desc' }, '当前对话的回复结束时播放一次提示音；只保存在本机浏览器。'),
+        ),
+        react.createElement('div', { key: 'controls', className: 'dsh-quick-keys-sound-controls' },
+          react.createElement('label', { className: 'dsh-quick-keys-sound-check' },
+            react.createElement('input', {
+              type: 'checkbox',
+              checked: prefs.enabled,
+              onChange: (event) => update({ enabled: event.target.checked }, event.target.checked),
+            }),
+            '开启',
+          ),
+          react.createElement('select', {
+            className: 'dsh-quick-keys-sound-select',
+            'aria-label': '提示音音色',
+            value: prefs.sound,
+            onChange: (event) => update({ sound: event.target.value }, true),
+          }, ...COMPLETION_SOUND_CHOICES.map((choice) => react.createElement('option', { key: choice.id, value: choice.id }, choice.label))),
+          react.createElement('label', { className: 'dsh-quick-keys-sound-volume' },
+            '音量',
+            react.createElement('input', {
+              className: 'dsh-quick-keys-sound-range',
+              type: 'range',
+              min: 0,
+              max: 100,
+              step: 5,
+              value: prefs.volume,
+              'aria-label': '提示音音量',
+              onChange: (event) => update({ volume: Number(event.target.value) }),
+            }),
+          ),
+          react.createElement('button', {
+            type: 'button',
+            className: 'dsh-quick-keys-sound-preview',
+            onClick: () => playCompletionSound(prefs.sound, prefs.volume),
+          }, '试听'),
+        ),
+      ];
+      return react.createElement('div', { className: 'dsh-quick-keys-sound-row' }, ...children);
+    }
+
+    function setupCompletionSoundSettings(ctx) {
+      const slots = ctx.get('slots');
+      if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return;
+      ensureCompletionSoundStyle();
+      slots.inject('settings.general.group.interaction.item', () => slots.register({
+        name: 'settings.general.group.interaction.item',
+        id: 'quick-keys-completion-sound',
+        order: 45,
+      }, CompletionSoundSettingRow));
+    }
+
     function apply(ctx) {
       const shortcuts = registerShortcuts(ctx);
       ctx.effect(() => shortcuts, 'quick-keys: shortcuts');
       ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
       ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
+      ctx.effect(() => setupMiddleClickFileLinks(ctx), 'quick-keys: middle-click file links');
+      ctx.effect(() => setupCompletionSound(ctx), 'quick-keys: completion sound');
+      try {
+        setupCompletionSoundSettings(ctx);
+      } catch (error) {
+        console.warn('[dsh-quick-keys] completion sound settings failed:', error);
+      }
       ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
     }
 
-    const inject = ['shortcuts', 'layout', 'sidebarRight'];
+    const inject = ['shortcuts', 'layout', 'sidebarRight', 'slots', 'remote', 'uiSession', 'uiSession.sessionStatus'];
     return { name: 'dsh-quick-keys', inject, apply };
     })();
     function apply(ctx) {
       voicePlugin.apply(ctx);
       quickKeysPlugin.apply(ctx);
     }
-    const inject = ['remote', 'slots', 'shortcuts', 'layout', 'sidebarRight'];
+    const inject = ['remote', 'slots', 'shortcuts', 'layout', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus'];
     return { name: 'dsh-afuli-toolkit', inject, apply };
   },
 });
