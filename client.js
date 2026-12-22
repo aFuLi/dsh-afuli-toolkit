@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
       silenceThreshold: 0.01,
       maxRetries: 2,
       language: 'auto',
+      revisionMode: true,
     };
 
     function clamp(value, min, max, fallback) {
@@ -22,6 +23,9 @@ window.__ModuleLoader__.load({
     }
 
     const VOICE_CORRECTIONS_KEY = 'dsh-voice-continuous:corrections:v1';
+    const VOICE_LEARNED_KEY = 'dsh-voice-continuous:learned-corrections:v1';
+    const REVISION_EVENT = 'dsh-voice-continuous:revisions-changed';
+    const REVISION_CONTEXT_LENGTH = 4;
     // Generic, unambiguous field-term fixes. Personal names/companies live only in localStorage.
     const VOICE_CORRECTIONS = [
       ["MCPA", "MCP"],
@@ -63,6 +67,9 @@ window.__ModuleLoader__.load({
 
     function loadVoiceCorrections() {
       const corrections = new Map(VOICE_CORRECTIONS);
+      for (const entry of loadLearnedCorrections()) {
+        corrections.set(entry.wrong, entry.correct);
+      }
       try {
         const raw = localStorage.getItem(VOICE_CORRECTIONS_KEY);
         if (raw !== null) {
@@ -82,6 +89,78 @@ window.__ModuleLoader__.load({
       return Array.from(corrections.entries())
         .filter(([wrong, correct]) => wrong.length > 0 && correct.length > 0 && wrong !== correct)
         .sort((left, right) => right[0].length - left[0].length);
+    }
+
+    function loadLearnedCorrections() {
+      try {
+        const raw = localStorage.getItem(VOICE_LEARNED_KEY);
+        if (raw === null) return [];
+        const parsed = JSON.parse(raw);
+        const entries = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.replacements) ? parsed.replacements : [];
+        const byWrong = new Map();
+        for (const entry of entries) {
+          const wrong = Array.isArray(entry) ? entry[0] : entry && entry.wrong;
+          const correct = Array.isArray(entry) ? entry[1] : entry && entry.correct;
+          if (typeof wrong !== 'string' || typeof correct !== 'string') continue;
+          const cleanWrong = wrong.trim();
+          const cleanCorrect = correct.trim();
+          if (cleanWrong === '' || cleanCorrect === '' || cleanWrong === cleanCorrect) continue;
+          byWrong.set(cleanWrong, {
+            wrong: cleanWrong,
+            correct: cleanCorrect,
+            at: entry && Number.isFinite(entry.at) ? entry.at : 0,
+          });
+        }
+        return Array.from(byWrong.values());
+      } catch {
+        return [];
+      }
+    }
+
+    function saveLearnedCorrections(entries) {
+      try {
+        localStorage.setItem(VOICE_LEARNED_KEY, JSON.stringify(entries));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function notifyRevisionsChanged() {
+      try {
+        window.dispatchEvent(new Event(REVISION_EVENT));
+      } catch {
+        /* 界面订阅失败不影响词条保存 */
+      }
+    }
+
+    function learnRevisionPair(wrong, correct) {
+      const from = String(wrong || '').trim();
+      const to = String(correct || '').trim();
+      if (from.length < 2 || to.length === 0 || from === to) return false;
+      if (from.length > 200 || to.length > 200) return false;
+      if (!/[\p{L}\p{N}]/u.test(from) || !/[\p{L}\p{N}]/u.test(to)) return false;
+      if (loadVoiceCorrections().some(([knownWrong, knownCorrect]) => knownWrong === from && knownCorrect === to)) {
+        return false;
+      }
+      let entries = loadLearnedCorrections().filter((entry) => (
+        entry.wrong !== from && !(entry.wrong === to && entry.correct === from)
+      ));
+      entries.push({ wrong: from, correct: to, at: Date.now() });
+      if (entries.length > 300) entries = entries.slice(-300);
+      const saved = saveLearnedCorrections(entries);
+      if (saved) notifyRevisionsChanged();
+      return saved;
+    }
+
+    function clearLearnedCorrections() {
+      try {
+        localStorage.removeItem(VOICE_LEARNED_KEY);
+      } catch {
+        /* ignore */
+      }
+      notifyRevisionsChanged();
+      return true;
     }
 
     function escapeVoiceCorrection(text) {
@@ -122,6 +201,9 @@ window.__ModuleLoader__.load({
             if (typeof parsed.language === 'string' && parsed.language.trim() !== '') {
               config.language = parsed.language.trim();
             }
+            if (typeof parsed.revisionMode === 'boolean') {
+              config.revisionMode = parsed.revisionMode;
+            }
           }
         }
       } catch {
@@ -138,22 +220,36 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------
     let inputActions = null;
     let latestDraft = '';
+    let pendingRevisionBaseline = null;
+    let revisionSession = null;
+    let revisionPendingText = null;
+    let revisionTimer = null;
     let activityMessage = '';
     const uiListeners = new Set();
     const STYLE_ID = 'dsh-voice-continuous-style';
 
     function VoiceBridge(props) {
+      let observedDraft = null;
       try {
         if (props) {
           if (props.inputActions) inputActions = props.inputActions;
           if (typeof props.useInput === 'function') {
             const draft = props.useInput((state) => (state && typeof state.draft === 'string' ? state.draft : ''));
-            if (typeof draft === 'string') latestDraft = draft;
+            if (typeof draft === 'string') {
+              latestDraft = draft;
+              observedDraft = draft;
+            }
           }
         }
       } catch {
         /* 桥接失败时退回 DOM 写入 */
       }
+      react.useEffect(() => {
+        if (typeof observedDraft === 'string') {
+          latestDraft = observedDraft;
+          observeRevisionDraft(observedDraft);
+        }
+      }, [observedDraft]);
       return null;
     }
 
@@ -165,6 +261,216 @@ window.__ModuleLoader__.load({
           /* 单个订阅者失败不影响其他 UI */
         }
       }
+    }
+
+    function clearRevisionTimer() {
+      if (revisionTimer !== null) {
+        clearTimeout(revisionTimer);
+        revisionTimer = null;
+      }
+    }
+
+    function inferRevisionPairs(oldText, newText) {
+      if (typeof oldText !== 'string' || typeof newText !== 'string' || oldText === newText) return [];
+      let prefix = 0;
+      while (prefix < oldText.length && prefix < newText.length && oldText[prefix] === newText[prefix]) prefix++;
+      let suffix = 0;
+      while (
+        suffix < oldText.length - prefix && suffix < newText.length - prefix
+        && oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix]
+      ) suffix++;
+      const oldLength = oldText.length - prefix - suffix;
+      const newLength = newText.length - prefix - suffix;
+      const oldMiddle = oldText.slice(prefix, oldText.length - suffix);
+      const newMiddle = newText.slice(prefix, newText.length - suffix);
+      let hunks = [];
+      if (oldLength === 0) {
+        hunks = [{ oldStart: prefix, oldEnd: prefix, newStart: prefix, newEnd: prefix + newLength }];
+      } else if (newLength === 0) {
+        hunks = [{ oldStart: prefix, oldEnd: prefix + oldLength, newStart: prefix, newEnd: prefix }];
+      } else if (oldMiddle.length * newMiddle.length > 400000) {
+        hunks = [{
+          oldStart: prefix, oldEnd: oldText.length - suffix,
+          newStart: prefix, newEnd: newText.length - suffix,
+        }];
+      } else {
+        const oldCount = oldMiddle.length;
+        const newCount = newMiddle.length;
+        const dp = Array.from({ length: oldCount + 1 }, () => new Uint32Array(newCount + 1));
+        for (let i = oldCount - 1; i >= 0; i--) {
+          const row = dp[i];
+          const next = dp[i + 1];
+          for (let j = newCount - 1; j >= 0; j--) {
+            row[j] = oldMiddle[i] === newMiddle[j]
+              ? next[j + 1] + 1
+              : Math.max(next[j], row[j + 1]);
+          }
+        }
+        let i = 0;
+        let j = 0;
+        let oldRunStart = 0;
+        let newRunStart = 0;
+        while (i < oldCount && j < newCount) {
+          if (oldMiddle[i] === newMiddle[j]) {
+            if (i > oldRunStart || j > newRunStart) {
+              hunks.push({
+                oldStart: prefix + oldRunStart, oldEnd: prefix + i,
+                newStart: prefix + newRunStart, newEnd: prefix + j,
+              });
+            }
+            i++;
+            j++;
+            oldRunStart = i;
+            newRunStart = j;
+          } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+          else j++;
+        }
+        if (oldCount > oldRunStart || newCount > newRunStart) {
+          hunks.push({
+            oldStart: prefix + oldRunStart, oldEnd: prefix + oldCount,
+            newStart: prefix + newRunStart, newEnd: prefix + newCount,
+          });
+        }
+      }
+      const merged = [];
+      for (const hunk of hunks) {
+        const previous = merged[merged.length - 1];
+        if (
+          previous
+          && hunk.oldStart - previous.oldEnd < REVISION_CONTEXT_LENGTH * 2
+          && hunk.newStart - previous.newEnd < REVISION_CONTEXT_LENGTH * 2
+        ) {
+          previous.oldEnd = hunk.oldEnd;
+          previous.newEnd = hunk.newEnd;
+        } else {
+          merged.push({ ...hunk });
+        }
+      }
+      const pairs = [];
+      const seen = new Set();
+      for (const hunk of merged) {
+        const left = Math.min(REVISION_CONTEXT_LENGTH, hunk.oldStart, hunk.newStart);
+        const right = Math.min(
+          REVISION_CONTEXT_LENGTH,
+          oldText.length - hunk.oldEnd,
+          newText.length - hunk.newEnd,
+        );
+        const wrong = oldText.slice(hunk.oldStart - left, hunk.oldEnd + right).trim();
+        const correct = newText.slice(hunk.newStart - left, hunk.newEnd + right).trim();
+        if (wrong.length < 2 || correct.length === 0 || wrong === correct) continue;
+        if (wrong.length > 200 || correct.length > 200) continue;
+        if (!/[\p{L}\p{N}]/u.test(wrong) || !/[\p{L}\p{N}]/u.test(correct)) continue;
+        const key = wrong + '\u0000' + correct;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pairs.push({ wrong, correct });
+        if (pairs.length >= 8) break;
+      }
+      return pairs;
+    }
+
+    function shortenRevisionText(text) {
+      return text.replace(/\s+/g, ' ').length > 30 ? text.replace(/\s+/g, ' ').slice(0, 29) + '…' : text.replace(/\s+/g, ' ');
+    }
+
+    function processRevisionChange(target) {
+      const session = revisionSession;
+      if (session === null || typeof target !== 'string' || target === session.text) return;
+      if (!config.revisionMode) return;
+      const pairs = inferRevisionPairs(session.text, target);
+      if (pairs.length === 0) return;
+      let learned = 0;
+      let first = null;
+      for (const pair of pairs) {
+        if (learnRevisionPair(pair.wrong, pair.correct)) {
+          learned++;
+          if (first === null) first = pair;
+        }
+      }
+      session.text = target;
+      if (learned > 0 && first !== null) {
+        let summary = '已记录修订：' + shortenRevisionText(first.wrong) + ' → ' + shortenRevisionText(first.correct);
+        if (learned > 1) summary += '（共 ' + learned + ' 条）';
+        setHud(summary, 3200);
+      }
+    }
+
+    function flushRevisionPending() {
+      clearRevisionTimer();
+      if (revisionSession !== null && revisionPendingText !== null) {
+        processRevisionChange(revisionPendingText);
+      }
+      revisionPendingText = null;
+    }
+
+    function stopRevisionTracking(flush) {
+      if (flush) flushRevisionPending();
+      else {
+        clearRevisionTimer();
+        revisionPendingText = null;
+      }
+      revisionSession = null;
+      pendingRevisionBaseline = null;
+    }
+
+    function observeRevisionDraft(draft) {
+      if (typeof draft !== 'string') return;
+      latestDraft = draft;
+      if (!config.revisionMode) return;
+      if (pendingRevisionBaseline !== null) {
+        const baseline = pendingRevisionBaseline;
+        if (draft.length < baseline.end || draft.slice(baseline.start, baseline.end) !== baseline.text) return;
+        pendingRevisionBaseline = null;
+        revisionSession = {
+          prefix: draft.slice(0, baseline.start),
+          suffix: draft.slice(baseline.end),
+          text: baseline.text,
+        };
+      }
+      const session = revisionSession;
+      if (session === null) return;
+      if (draft === '') {
+        flushRevisionPending();
+        revisionSession = null;
+        return;
+      }
+      if (
+        draft.length < session.prefix.length + session.suffix.length
+        || !draft.startsWith(session.prefix)
+        || !draft.endsWith(session.suffix)
+      ) {
+        flushRevisionPending();
+        revisionSession = null;
+        return;
+      }
+      const region = draft.slice(session.prefix.length, draft.length - session.suffix.length);
+      if (region === session.text) {
+        clearRevisionTimer();
+        revisionPendingText = null;
+        return;
+      }
+      revisionPendingText = region;
+      clearRevisionTimer();
+      revisionTimer = window.setTimeout(() => {
+        revisionTimer = null;
+        const target = revisionPendingText;
+        revisionPendingText = null;
+        if (target !== null) processRevisionChange(target);
+      }, 1000);
+    }
+
+    function queueRevisionTracking(insertions, text) {
+      clearRevisionTimer();
+      revisionSession = null;
+      revisionPendingText = null;
+      pendingRevisionBaseline = null;
+      if (
+        !config.revisionMode
+        || !insertions || insertions.valid !== true
+        || typeof text !== 'string' || text.length === 0
+      ) return;
+      pendingRevisionBaseline = { start: insertions.start, end: insertions.end, text };
+      observeRevisionDraft(latestDraft);
     }
 
     function registerBridge(ctx) {
@@ -211,7 +517,105 @@ window.__ModuleLoader__.load({
         '.dsh-vc-msg{min-width:0;flex:1;color:var(--dsw-alias-label-secondary,#8a8f98);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
         '.dsh-vc-stop{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,rgba(127,127,127,.14));color:var(--dsw-alias-label-secondary,#8a8f98);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}',
         '.dsh-vc-stop:hover{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(127,127,127,.22));}',
+        '.dsh-vc-revision-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:16px 0;border-bottom:.5px solid var(--dsw-alias-border-l2);}',
+        '.dsh-vc-revision-copy{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px;}',
+        '.dsh-vc-revision-title{font-size:14px;font-weight:400;line-height:22px;color:var(--dsw-alias-label-primary);}',
+        '.dsh-vc-revision-desc{font-size:12px;font-weight:400;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
+        '.dsh-vc-revision-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 10px;}',
+        '.dsh-vc-revision-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:nowrap;}',
+        '.dsh-vc-revision-count{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;}',
+        '.dsh-vc-revision-clear{height:32px;box-sizing:border-box;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}',
+        '.dsh-vc-revision-clear:disabled{opacity:.45;cursor:default;}',
+        '.dsh-vc-revision-clear:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover);}',
       ].join('');
+    }
+
+    function setRevisionModeEnabled(enabled) {
+      const next = enabled === true;
+      config.revisionMode = next;
+      try {
+        localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+      } catch {
+        /* 无法持久化时仍应用本次设置 */
+      }
+      if (!next) stopRevisionTracking(false);
+      notifyRevisionsChanged();
+      return next;
+    }
+
+    function VoiceRevisionSettingRow() {
+      const [snapshot, setSnapshot] = react.useState(() => ({
+        enabled: config.revisionMode === true,
+        count: loadLearnedCorrections().length,
+      }));
+      react.useEffect(() => {
+        const refresh = () => setSnapshot({
+          enabled: config.revisionMode === true,
+          count: loadLearnedCorrections().length,
+        });
+        window.addEventListener(REVISION_EVENT, refresh);
+        window.addEventListener('storage', refresh);
+        refresh();
+        return () => {
+          window.removeEventListener(REVISION_EVENT, refresh);
+          window.removeEventListener('storage', refresh);
+        };
+      }, []);
+      const toggle = (event) => {
+        const enabled = setRevisionModeEnabled(event.target.checked);
+        setSnapshot({ enabled, count: loadLearnedCorrections().length });
+      };
+      const clear = () => {
+        clearLearnedCorrections();
+        setSnapshot({ enabled: config.revisionMode === true, count: loadLearnedCorrections().length });
+      };
+      return react.createElement(
+        'div',
+        { className: 'dsh-vc-revision-row' },
+        react.createElement(
+          'div',
+          { key: 'copy', className: 'dsh-vc-revision-copy' },
+          react.createElement('div', { className: 'dsh-vc-revision-title' }, '语音修订模式'),
+          react.createElement(
+            'div',
+            { className: 'dsh-vc-revision-desc' },
+            '录音转写写入后，直接修改输入框里的本次转写文字并停顿约 1 秒，改动会自动记成「错误 → 修正」，用于之后的转写。词条只保存在本机。',
+          ),
+        ),
+        react.createElement(
+          'div',
+          { key: 'controls', className: 'dsh-vc-revision-controls' },
+          react.createElement(
+            'label',
+            { className: 'dsh-vc-revision-check' },
+            react.createElement('input', { type: 'checkbox', checked: snapshot.enabled, onChange: toggle }),
+            '开启',
+          ),
+          react.createElement('span', { className: 'dsh-vc-revision-count' }, '已学习 ' + snapshot.count + ' 条'),
+          react.createElement('button', {
+            type: 'button',
+            className: 'dsh-vc-revision-clear',
+            disabled: snapshot.count === 0,
+            onClick: clear,
+          }, '清空学习记录'),
+        ),
+      );
+    }
+
+    function setupVoiceRevisionSettings(ctx) {
+      try {
+        const slots = typeof ctx.get === 'function' ? ctx.get('slots') : undefined;
+        if (!slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return;
+        slots.inject('settings.general.group.interaction.item', () => slots.register({
+          name: 'settings.general.group.interaction.item',
+          id: 'voice-autoenhance-revision-mode',
+          order: 50,
+        }, VoiceRevisionSettingRow));
+      } catch (error) {
+        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+          console.warn('[voice-continuous] revision settings unavailable', error);
+        }
+      }
     }
 
     const MIC_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg>';
@@ -503,6 +907,7 @@ window.__ModuleLoader__.load({
     let recordingGeneration = 0;
     let recordingAbort = null;
     let recordingInsertions = null;
+    let recordingInsertedText = '';
     let speechRemote = null;
     let disposed = false;
 
@@ -510,28 +915,35 @@ window.__ModuleLoader__.load({
       try {
         if (!before || !after || typeof after.draftRev !== 'number') {
           recordingInsertions = { valid: false };
+          recordingInsertedText = '';
           return;
         }
         if (recordingInsertions !== null && recordingInsertions.valid !== true) return;
         if (before.start !== before.end) {
           recordingInsertions = { valid: false };
+          recordingInsertedText = '';
           return;
         }
         const end = before.start + text.length;
         if (after.start !== end || after.end !== end) {
           recordingInsertions = { valid: false };
+          recordingInsertedText = '';
           return;
         }
         if (recordingInsertions === null) {
           recordingInsertions = { valid: true, start: before.start, end, rev: after.draftRev };
+          recordingInsertedText = text;
         } else if (recordingInsertions.end === before.start && recordingInsertions.rev === before.draftRev) {
           recordingInsertions.end = end;
           recordingInsertions.rev = after.draftRev;
+          recordingInsertedText += text;
         } else {
           recordingInsertions = { valid: false };
+          recordingInsertedText = '';
         }
       } catch {
         recordingInsertions = { valid: false };
+        recordingInsertedText = '';
       }
     }
 
@@ -703,6 +1115,7 @@ window.__ModuleLoader__.load({
         return;
       }
 
+      stopRevisionTracking(true);
       setPhase('starting');
       chunkSequence = 0;
       writtenChunks = 0;
@@ -716,6 +1129,7 @@ window.__ModuleLoader__.load({
       const generation = recordingGeneration;
       recordingAbort = new AbortController();
       recordingInsertions = null;
+      recordingInsertedText = '';
       try {
         const AudioCtor = window.AudioContext || window.webkitAudioContext;
         if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -810,6 +1224,8 @@ window.__ModuleLoader__.load({
       const abort = recordingAbort;
       recordingAbort = null;
       recordingInsertions = null;
+      recordingInsertedText = '';
+      pendingRevisionBaseline = null;
       try {
         if (abort !== null) abort.abort();
       } catch {
@@ -922,9 +1338,17 @@ window.__ModuleLoader__.load({
 
     function finishStopping() {
       if (phase !== 'stopping') return;
+      const completedInsertions = recordingInsertions;
+      const completedText = recordingInsertedText;
       setPhase('idle');
       recordingAbort = null;
       recordingInsertions = null;
+      recordingInsertedText = '';
+      try {
+        queueRevisionTracking(completedInsertions, completedText);
+      } catch {
+        /* 修订学习失败不影响已经写入的转写 */
+      }
       const parts = [];
       if (writtenChunks > 0) parts.push('已写入 ' + writtenChunks + ' 段');
       if (failedChunks > 0) parts.push(failedChunks + ' 段失败');
@@ -990,6 +1414,7 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       disposed = false;
       ensureStyle();
+      setupVoiceRevisionSettings(ctx);
       registerBridge(ctx);
       const registration = registerShortcut(ctx);
       ctx.effect(() => [registration], 'voice-continuous: shortcut');
@@ -997,10 +1422,12 @@ window.__ModuleLoader__.load({
 
       ctx.effect(() => () => {
         disposed = true;
+        stopRevisionTracking(false);
         const abort = recordingAbort;
         recordingGeneration += 1;
         recordingAbort = null;
         recordingInsertions = null;
+        recordingInsertedText = '';
         try {
           if (abort !== null) abort.abort();
         } catch {
@@ -1060,6 +1487,9 @@ window.__ModuleLoader__.load({
           queued: queue.length,
           inFlight: inFlight !== null,
           speechReady: speechRemote !== null,
+          revisionMode: config.revisionMode === true,
+          revisionCount: loadLearnedCorrections().length,
+          revisionSession: revisionSession !== null,
         }),
         getConfig: () => ({ ...config }),
         setConfig: (patch) => {
@@ -1070,11 +1500,14 @@ window.__ModuleLoader__.load({
             if (patch.silenceThreshold !== undefined) config.silenceThreshold = clamp(patch.silenceThreshold, 0.001, 0.2, config.silenceThreshold);
             if (patch.maxRetries !== undefined) config.maxRetries = clamp(patch.maxRetries, 0, 5, config.maxRetries);
             if (typeof patch.language === 'string' && patch.language.trim() !== '') config.language = patch.language.trim();
+            if (typeof patch.revisionMode === 'boolean') setRevisionModeEnabled(patch.revisionMode);
             if (config.minChunkSeconds > config.chunkSeconds) config.minChunkSeconds = config.chunkSeconds;
             try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* ignore */ }
           }
           return { ...config };
         },
+        getLearnedCorrections: () => loadLearnedCorrections(),
+        clearLearnedCorrections: () => clearLearnedCorrections(),
       };
     }
 
