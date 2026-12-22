@@ -500,8 +500,58 @@ window.__ModuleLoader__.load({
     let queue = [];
     let inFlight = null;
     let pumpRunning = false;
+    let recordingGeneration = 0;
+    let recordingAbort = null;
+    let recordingInsertions = null;
     let speechRemote = null;
     let disposed = false;
+
+    function noteRecordingInsertion(before, text, after) {
+      try {
+        if (!before || !after || typeof after.draftRev !== 'number') {
+          recordingInsertions = { valid: false };
+          return;
+        }
+        if (recordingInsertions !== null && recordingInsertions.valid !== true) return;
+        if (before.start !== before.end) {
+          recordingInsertions = { valid: false };
+          return;
+        }
+        const end = before.start + text.length;
+        if (after.start !== end || after.end !== end) {
+          recordingInsertions = { valid: false };
+          return;
+        }
+        if (recordingInsertions === null) {
+          recordingInsertions = { valid: true, start: before.start, end, rev: after.draftRev };
+        } else if (recordingInsertions.end === before.start && recordingInsertions.rev === before.draftRev) {
+          recordingInsertions.end = end;
+          recordingInsertions.rev = after.draftRev;
+        } else {
+          recordingInsertions = { valid: false };
+        }
+      } catch {
+        recordingInsertions = { valid: false };
+      }
+    }
+
+    function rollbackRecordingInsertions() {
+      if (recordingInsertions === null || recordingInsertions.valid !== true) return false;
+      if (!inputActions || typeof inputActions.captureInsertion !== 'function' || typeof inputActions.insertText !== 'function') {
+        return false;
+      }
+      try {
+        const current = inputActions.captureInsertion();
+        if (!current || current.draftRev !== recordingInsertions.rev) return false;
+        return inputActions.insertText('', {
+          start: recordingInsertions.start,
+          end: recordingInsertions.end,
+          draftRev: current.draftRev,
+        }) === true;
+      } catch {
+        return false;
+      }
+    }
 
     function concatParts(parts, total) {
       const out = new Float32Array(total);
@@ -608,7 +658,7 @@ window.__ModuleLoader__.load({
       chunkSampleCount = 0;
       silenceSeconds = 0;
       const wav = encodeWave16k(samples, nativeRate);
-      queue.push({ index: ++chunkSequence, wav });
+      queue.push({ index: ++chunkSequence, wav, generation: recordingGeneration, abort: recordingAbort });
       renderStatus();
       void pump();
     }
@@ -645,7 +695,7 @@ window.__ModuleLoader__.load({
     async function startRecording() {
       if (phase !== 'idle') {
         if (phase === 'recording') stopRecording();
-        else setHud('正在收尾，稍等…', 1500);
+        else setHud(phase === 'starting' ? '正在打开麦克风，稍等…' : '正在收尾，稍等…', 1500);
         return;
       }
       if (speechRemote === null) {
@@ -662,6 +712,10 @@ window.__ModuleLoader__.load({
       chunkParts = [];
       chunkSampleCount = 0;
       silenceSeconds = 0;
+      recordingGeneration += 1;
+      const generation = recordingGeneration;
+      recordingAbort = new AbortController();
+      recordingInsertions = null;
       try {
         const AudioCtor = window.AudioContext || window.webkitAudioContext;
         if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -672,7 +726,7 @@ window.__ModuleLoader__.load({
         // 在用户手势中先创建 AudioContext，避免权限弹窗后 resume 被拦。
         audioContext = new AudioCtor();
         void audioContext.resume().catch(() => {});
-        mediaStream = await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
             echoCancellation: true,
@@ -680,7 +734,13 @@ window.__ModuleLoader__.load({
             autoGainControl: true,
           },
         });
+        if (generation !== recordingGeneration) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
+        mediaStream = stream;
         try { await audioContext.resume(); } catch { /* 运行环境可能已自动恢复 */ }
+        if (generation !== recordingGeneration) return;
         mediaSource = audioContext.createMediaStreamSource(mediaStream);
         analyser = audioContext.createAnalyser();
         analyser.fftSize = 256;
@@ -696,8 +756,10 @@ window.__ModuleLoader__.load({
 
         setPhase('recording');
       } catch (error) {
+        if (generation !== recordingGeneration) return;
         setPhase('idle');
         cleanupAudio();
+        recordingAbort = null;
         setHud('麦克风启动失败：' + String(error && error.message ? error.message : error), 4200);
       }
     }
@@ -741,7 +803,44 @@ window.__ModuleLoader__.load({
       else void pump();
     }
 
-    async function transcribeWithRetry(item) {
+    function cancelRecording() {
+      if (phase !== 'recording' && phase !== 'starting' && phase !== 'stopping') return false;
+      const rolledBack = rollbackRecordingInsertions();
+      recordingGeneration += 1;
+      const abort = recordingAbort;
+      recordingAbort = null;
+      recordingInsertions = null;
+      try {
+        if (abort !== null) abort.abort();
+      } catch {
+        /* ignore */
+      }
+      cleanupAudio();
+      queue = [];
+      inFlight = null;
+      chunkParts = [];
+      chunkSampleCount = 0;
+      silenceSeconds = 0;
+      writtenChunks = 0;
+      failedChunks = 0;
+      setPhase('idle');
+      setHud(rolledBack ? '已取消录音，已撤回本次写入的文字' : '已取消录音', 2500);
+      return true;
+    }
+
+    function setupEscapeCancel() {
+      const onKeyDown = (event) => {
+        if (event.key !== 'Escape' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        if (phase !== 'recording' && phase !== 'starting' && phase !== 'stopping') return;
+        event.preventDefault();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        cancelRecording();
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      return () => window.removeEventListener('keydown', onKeyDown, true);
+    }
+
+    async function transcribeWithRetry(item, signal) {
       if (speechRemote === null || typeof speechRemote.transcribe !== 'function') {
         throw new Error('语音识别服务未就绪');
       }
@@ -750,8 +849,10 @@ window.__ModuleLoader__.load({
       if (config.language && config.language !== 'auto') request.language = config.language;
       let lastError = null;
       for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
+        if (signal && signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('录音已取消');
         try {
-          const result = await speechRemote.transcribe(request);
+          const result = await speechRemote.transcribe(request, signal);
+          if (signal && signal.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('录音已取消');
           if (!result || result.ok !== true) {
             const message = result && result.error && result.error.message ? result.error.message : '识别失败';
             throw new Error(message);
@@ -759,11 +860,24 @@ window.__ModuleLoader__.load({
           const transcribed = result.value && typeof result.value.text === 'string' ? result.value.text : '';
           return applyVoiceCorrections(transcribed);
         } catch (error) {
+          if (signal && signal.aborted) throw error;
           lastError = error;
-          if (attempt < config.maxRetries) await sleep(600 * (attempt + 1));
+          if (attempt < config.maxRetries) {
+            await sleep(600 * (attempt + 1));
+            if (signal && signal.aborted) throw error;
+          }
         }
       }
       throw lastError === null ? new Error('识别失败') : lastError;
+    }
+
+    function captureVoiceInsertion() {
+      if (!inputActions || typeof inputActions.captureInsertion !== 'function') return null;
+      try {
+        return inputActions.captureInsertion();
+      } catch {
+        return null;
+      }
     }
 
     async function pump() {
@@ -772,18 +886,30 @@ window.__ModuleLoader__.load({
       try {
         while (queue.length > 0) {
           const item = queue.shift();
+          if (item.generation !== recordingGeneration) continue;
           inFlight = item;
           renderStatus();
           try {
-            const text = await transcribeWithRetry(item);
+            const text = await transcribeWithRetry(item, item.abort ? item.abort.signal : undefined);
+            if (item.generation !== recordingGeneration) continue;
             if (!disposed && typeof text === 'string' && text.trim() !== '') {
-              if (insertAtCursor(text.trim())) writtenChunks++;
-              else failedChunks++;
+              const clean = text.trim();
+              const before = captureVoiceInsertion();
+              if (insertAtCursor(clean)) {
+                writtenChunks++;
+                if (item.generation === recordingGeneration) {
+                  noteRecordingInsertion(before, clean, captureVoiceInsertion());
+                }
+              } else {
+                failedChunks++;
+              }
             }
           } catch {
-            failedChunks++;
+            if (item.generation === recordingGeneration && (phase === 'recording' || phase === 'stopping')) {
+              failedChunks++;
+            }
           } finally {
-            inFlight = null;
+            if (inFlight === item) inFlight = null;
             renderStatus();
           }
         }
@@ -797,6 +923,8 @@ window.__ModuleLoader__.load({
     function finishStopping() {
       if (phase !== 'stopping') return;
       setPhase('idle');
+      recordingAbort = null;
+      recordingInsertions = null;
       const parts = [];
       if (writtenChunks > 0) parts.push('已写入 ' + writtenChunks + ' 段');
       if (failedChunks > 0) parts.push(failedChunks + ' 段失败');
@@ -865,9 +993,19 @@ window.__ModuleLoader__.load({
       registerBridge(ctx);
       const registration = registerShortcut(ctx);
       ctx.effect(() => [registration], 'voice-continuous: shortcut');
+      ctx.effect(() => setupEscapeCancel(), 'voice-continuous: escape cancel');
 
       ctx.effect(() => () => {
         disposed = true;
+        const abort = recordingAbort;
+        recordingGeneration += 1;
+        recordingAbort = null;
+        recordingInsertions = null;
+        try {
+          if (abort !== null) abort.abort();
+        } catch {
+          /* ignore */
+        }
         try { cleanupAudio(); } catch { /* ignore */ }
         phase = 'idle';
         queue = [];
@@ -913,6 +1051,7 @@ window.__ModuleLoader__.load({
       window.__dshVoiceContinuous = {
         start: () => startRecording(),
         stop: () => stopRecording(),
+        cancel: () => cancelRecording(),
         toggle,
         getState: () => ({
           phase,
@@ -2019,9 +2158,59 @@ window.__ModuleLoader__.load({
       }, CompletionSoundSettingRow));
     }
 
+    function setupRightAltBridge(ctx) {
+      const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined;
+      if (!shortcuts || shortcuts.runtime !== 'desktop' || shortcuts.platform !== 'windows') return () => {};
+      const registry = shortcuts.registry;
+      if (!registry || typeof registry.dispatch !== 'function') return () => {};
+      let rightAltDown = false;
+      const modalSelector = '[role="dialog"][aria-modal="true"], [data-menu-popup], [role="menu"]';
+      const down = (event) => {
+        if (event.code === 'AltRight') rightAltDown = true;
+        if (event.defaultPrevented || event.repeat) return;
+        const altGraph = rightAltDown || (typeof event.getModifierState === 'function'
+          && event.getModifierState('AltGraph'));
+        if (!altGraph || event.isComposing) return;
+        const target = event.composedPath
+          ? event.composedPath().find((value) => value instanceof Element)
+          : event.target;
+        const element = target instanceof Element ? target : document.activeElement;
+        const region = element && element.closest && element.closest('.xterm') ? 'terminal'
+          : element && element.matches
+            && element.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]')
+            ? 'editable' : 'page';
+        const top = [...document.querySelectorAll(modalSelector)].at(-1);
+        const context = { target: element, region, modal: top ? (top.dataset.shortcutModal ?? 'other') : null };
+        const gesture = {
+          code: event.code,
+          control: false,
+          alt: true,
+          shift: event.shiftKey,
+          meta: event.metaKey,
+          repeat: event.repeat,
+          composing: false,
+          defaultPrevented: false,
+        };
+        registry.dispatch(gesture, context, () => { event.preventDefault(); });
+      };
+      const up = (event) => {
+        if (event.code === 'AltRight') rightAltDown = false;
+      };
+      const reset = () => { rightAltDown = false; };
+      window.addEventListener('keydown', down, true);
+      window.addEventListener('keyup', up, true);
+      window.addEventListener('blur', reset);
+      return () => {
+        window.removeEventListener('keydown', down, true);
+        window.removeEventListener('keyup', up, true);
+        window.removeEventListener('blur', reset);
+      };
+    }
+
     function apply(ctx) {
       const shortcuts = registerShortcuts(ctx);
       ctx.effect(() => shortcuts, 'quick-keys: shortcuts');
+      ctx.effect(() => setupRightAltBridge(ctx), 'quick-keys: right alt bridge');
       ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
       ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
