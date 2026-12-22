@@ -1260,6 +1260,145 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function closeAllSidePages(ctx) {
+      const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+      const sidebarRight = typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined;
+      try {
+        const activePanel = layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === 'function'
+          ? layout.panelInfo.getSnapshot().activePanelId
+          : null;
+        if (activePanel !== null && activePanel !== undefined) layout.selectPanel(null);
+      } catch {
+        /* continue to close the right sidebar even if the global page fails */
+      }
+      try {
+        if (sidebarRight) {
+          const mounted = sidebarRight.mounted && typeof sidebarRight.mounted.getSnapshot === 'function'
+            ? sidebarRight.mounted.getSnapshot()
+            : undefined;
+          const sessionId = mounted || currentSessionId(ctx);
+          let tabs = [];
+          if (sessionId && typeof sidebarRight.tabsIn === 'function') {
+            try { tabs = Array.from(sidebarRight.tabsIn(sessionId) || []); } catch { /* use active fallback */ }
+          }
+          // The guide is the panel's empty/default page, not a content page.
+          // Close all content tabs first; the guide survives as the sole docked tab.
+          tabs.filter((tab) => tab && tab.id !== undefined)
+            .sort((left, right) => (left.kind === 'guide' ? 1 : 0) - (right.kind === 'guide' ? 1 : 0))
+            .forEach((tab) => {
+              try {
+                if (sessionId && typeof sidebarRight.closeIn === 'function') sidebarRight.closeIn(sessionId, tab.id);
+                else sidebarRight.close(tab.id);
+              } catch { /* keep closing the remaining tabs */ }
+            });
+          // Fallback for older builds without tabsIn(), and to hide/collapse a
+          // protected sole guide after all content tabs are gone.
+          for (let attempt = 0; attempt < 64; attempt++) {
+            const active = typeof sidebarRight.active === 'function' ? sidebarRight.active() : undefined;
+            if (!active) break;
+            try { sidebarRight.close(active.id); } catch { /* ignore */ }
+            const remaining = typeof sidebarRight.active === 'function' ? sidebarRight.active() : undefined;
+            if (!remaining) break;
+            if (remaining.id === active.id) {
+              try { if (typeof sidebarRight.hide === 'function') sidebarRight.hide(active.id); } catch { /* ignore */ }
+              break;
+            }
+          }
+          if (typeof sidebarRight.isExpanded === 'function' && sidebarRight.isExpanded()) {
+            const remaining = typeof sidebarRight.active === 'function' ? sidebarRight.active() : undefined;
+            if (remaining && typeof sidebarRight.hide === 'function') sidebarRight.hide(remaining.id);
+            if (sidebarRight.isExpanded() && typeof sidebarRight.toggleExpanded === 'function') sidebarRight.toggleExpanded();
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    function setupCloseAllShortcut(ctx) {
+      const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined;
+      if (!shortcuts || typeof shortcuts.register !== 'function' || shortcuts.runtime !== 'desktop') {
+        return () => {};
+      }
+      let disposed = false;
+      let disposeCommand = null;
+      const target = { code: 'KeyW', modifiers: ['primary', 'alt'] };
+      const prepared = shortcuts.describeBinding(target);
+      if (prepared.binding === null) return () => {};
+      if (prepared.conflicts.length > 0) {
+        console.warn('[quick-keys] Ctrl+Alt+W is occupied:', prepared.conflicts.join(', '));
+        return () => {};
+      }
+      const prepare = async () => {
+        for (let i = 0; i < 20 && !disposed; i++) {
+          const current = shortcuts.config.getSnapshot();
+          if (current.status === 'ready') break;
+          await sleep(200);
+        }
+        if (disposed) return;
+        if (shortcuts.config.getSnapshot().status !== 'ready') {
+          console.warn('[quick-keys] shortcut config is not ready; Ctrl+Alt+W close-all is unavailable');
+          return;
+        }
+        try {
+          disposeCommand = shortcuts.register({
+            id: 'quick-keys.closeAllPages',
+            label: () => '关闭所有页面',
+            aliases: ['close all pages', 'close all sidebar pages'],
+            defaults: {},
+            regions: ['page', 'editable', 'terminal'],
+            modals: [],
+            resolve: () => ({
+              status: 'handled',
+              run: () => closeAllSidePages(ctx),
+            }),
+          });
+        } catch (error) {
+          console.warn('[quick-keys] Ctrl+Alt+W close-all registration failed', error);
+          return;
+        }
+        if (disposed || typeof disposeCommand !== 'function') return;
+        let bound = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          if (disposed) return;
+          const row = shortcuts.catalog.getSnapshot().find((entry) => entry.id === 'quick-keys.closeAllPages');
+          if (!row) return;
+          if (row.binding !== null && row.binding !== undefined && sameBinding(row.binding, prepared.binding)) {
+            bound = true;
+            break;
+          }
+          const latest = shortcuts.config.getSnapshot();
+          if (latest.status !== 'ready') {
+            await sleep(200);
+            continue;
+          }
+          const result = await shortcuts.edit(
+            { type: 'set', id: 'quick-keys.closeAllPages', binding: target },
+            latest.revision,
+          );
+          if (disposed) return;
+          if (result.status === 'saved') {
+            bound = true;
+            break;
+          }
+          if (result.status !== 'stale' && result.status !== 'not-ready') {
+            console.warn('[quick-keys] could not bind close-all command:', result.status);
+            return;
+          }
+          await sleep(150);
+        }
+        if (!bound) console.warn('[quick-keys] could not bind close-all command after retries');
+      };
+      void prepare().catch((error) => {
+        console.warn('[quick-keys] Ctrl+Alt+W close-all setup failed', error);
+      });
+      return () => {
+        disposed = true;
+        if (typeof disposeCommand === 'function') disposeCommand();
+        disposeCommand = null;
+      };
+    }
+
     function setupCloseShortcut(ctx) {
       const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined;
       if (!shortcuts || typeof shortcuts.register !== 'function' || shortcuts.runtime !== 'desktop') {
@@ -2212,6 +2351,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => shortcuts, 'quick-keys: shortcuts');
       ctx.effect(() => setupRightAltBridge(ctx), 'quick-keys: right alt bridge');
       ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
+      ctx.effect(() => setupCloseAllShortcut(ctx), 'quick-keys: ctrl-alt-w close all');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
       ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
       ctx.effect(() => setupMiddleClickFileLinks(ctx), 'quick-keys: middle-click file links');

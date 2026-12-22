@@ -1,6 +1,6 @@
 # dsh-afuli-toolkit
 
-一个 DSH NEXT 桌面端工具插件：把连续语音输入、简单快捷键、`Ctrl+W` 关闭侧边页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
+一个 DSH NEXT 桌面端工具插件：把连续语音输入、简单快捷键、`Ctrl+W` 关闭侧边页面、`Ctrl+Alt+W` 关闭所有页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
 
 它由两个本地插件合并而来：`dsh-voice-autoenhance`（连续语音）和 `dsh-quick-keys`（快捷键桥接、侧边页面关闭、Markdown 目录与 quote 默认项迁移）。
 
@@ -17,6 +17,7 @@
   - `Alt+M`：开始/停止连续语音
   - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。
 - **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
+- **`Ctrl+Alt+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
 - **中键打开本地文件链接**：在输出内容里用鼠标中键点击本地 Markdown 文件链接或文件按钮，会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。
@@ -47,6 +48,7 @@ quick-keys.sidechat           Alt+S
 quick-keys.toc                Alt+O
 quick-keys.markdownToc        Alt+T
 quick-keys.closeSidePage      Ctrl+W
+quick-keys.closeAllPages      Ctrl+Alt+W
 voice-autoenhance.toggle      Alt+M
 ```
 
