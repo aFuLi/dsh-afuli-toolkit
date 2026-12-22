@@ -1648,11 +1648,54 @@ window.__ModuleLoader__.load({
       return disposers;
     }
 
+    function middleClickExternalHref(event) {
+      if (event.button !== 1) return null;
+      const target = event.target;
+      if (!(target instanceof Element)) return null;
+      const anchor = target.closest('a[href]');
+      if (anchor === null || anchor.target !== '_blank' || anchor.hasAttribute('download')) return null;
+      const rawHref = anchor.getAttribute('href');
+      if (typeof rawHref !== 'string' || !/^https?:\/\//i.test(rawHref.trim())) return null;
+      try {
+        const url = new URL(rawHref.trim(), document.baseURI);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+        return url.href;
+      } catch {
+        return null;
+      }
+    }
+
+    function setupMiddleClickExternalLinks() {
+      const onMouseDown = (event) => {
+        // Chromium starts middle-click auto-scroll on mousedown; stop it only over external links.
+        if (middleClickExternalHref(event) !== null) event.preventDefault();
+      };
+      const onAuxClick = (event) => {
+        const href = middleClickExternalHref(event);
+        if (href === null) return;
+        event.preventDefault();
+        // Use the same window.open path as the built-in "open in new tab" preference:
+        // Electron routes it to the system default browser.
+        try {
+          window.open(href, '_blank', 'noopener,noreferrer');
+        } catch {
+          /* 链接打开失败不影响其他输入 */
+        }
+      };
+      document.addEventListener('mousedown', onMouseDown, true);
+      document.addEventListener('auxclick', onAuxClick, true);
+      return () => {
+        document.removeEventListener('mousedown', onMouseDown, true);
+        document.removeEventListener('auxclick', onAuxClick, true);
+      };
+    }
+
     function apply(ctx) {
       const shortcuts = registerShortcuts(ctx);
       ctx.effect(() => shortcuts, 'quick-keys: shortcuts');
       ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
+      ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
       ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
     }
 
