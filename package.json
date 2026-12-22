@@ -1,7 +1,7 @@
 {
   "name": "dsh-afuli-toolkit",
-  "version": "0.2.9",
-  "description": "Continuous speech input inserted at the cursor with local glossary corrections, Escape cancellation, and a revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T for the compact collapsible Markdown outline, middle-click external and local file links, a configurable completion sound, Ctrl+W side-page close, Ctrl+Alt+W close-all pages, and quote reply-by-default off.",
+  "version": "0.2.10",
+  "description": "Continuous speech input inserted at the cursor with local glossary corrections, Escape cancellation, and an opt-in revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T for the compact collapsible Markdown outline, middle-click external and local file links, a configurable completion sound, Ctrl+W side-page close, Ctrl+Alt+W close-all pages, and quote reply-by-default off.",
   "license": "MIT",
   "author": "aFuLi",
   "type": "module",

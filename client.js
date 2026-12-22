@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
       silenceThreshold: 0.01,
       maxRetries: 2,
       language: 'auto',
-      revisionMode: true,
+      revisionMode: false,
     };
 
     function clamp(value, min, max, fallback) {
@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
     const VOICE_LEARNED_KEY = 'dsh-voice-continuous:learned-corrections:v1';
     const REVISION_EVENT = 'dsh-voice-continuous:revisions-changed';
     const REVISION_CONTEXT_LENGTH = 4;
+    const REVISION_OFF_MIGRATION_KEY = 'dsh-voice-continuous:revision-mode-off-v1';
     // Generic, unambiguous field-term fixes. Personal names/companies live only in localStorage.
     const VOICE_CORRECTIONS = [
       ["MCPA", "MCP"],
@@ -541,6 +542,23 @@ window.__ModuleLoader__.load({
       if (!next) stopRevisionTracking(false);
       notifyRevisionsChanged();
       return next;
+    }
+
+    function migrateRevisionModeOff() {
+      try {
+        if (localStorage.getItem(REVISION_OFF_MIGRATION_KEY) === '1') return;
+      } catch {
+        return;
+      }
+      try {
+        if (config.revisionMode) setRevisionModeEnabled(false);
+        clearLearnedCorrections();
+        if (loadConfig().revisionMode === false) {
+          localStorage.setItem(REVISION_OFF_MIGRATION_KEY, '1');
+        }
+      } catch {
+        /* 迁移失败不阻塞语音输入 */
+      }
     }
 
     function VoiceRevisionSettingRow() {
@@ -1414,6 +1432,7 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       disposed = false;
       ensureStyle();
+      migrateRevisionModeOff();
       setupVoiceRevisionSettings(ctx);
       registerBridge(ctx);
       const registration = registerShortcut(ctx);

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Quick toolkit",
-    "description": "Adds continuous speech input inserted at the cursor with local glossary corrections, Escape cancellation, and a revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T to collapse the Markdown outline, Ctrl+W side-page close, Ctrl+Alt+W close-all pages, a collapsible and resizable Markdown preview outline, middle-click external links in the default browser and local file links in the default application, a configurable completion sound, and turns off the quote reply-by-default preference once."
+    "description": "Adds continuous speech input inserted at the cursor with local glossary corrections, Escape cancellation, and an opt-in revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T to collapse the Markdown outline, Ctrl+W side-page close, Ctrl+Alt+W close-all pages, a collapsible and resizable Markdown preview outline, middle-click external links in the default browser and local file links in the default application, a configurable completion sound, and turns off the quote reply-by-default preference once."
   }
 }
