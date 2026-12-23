@@ -1,15 +1,16 @@
 # dsh-afuli-toolkit
 
-一个 DSH NEXT 桌面端工具插件：把连续语音输入、简单快捷键、`Ctrl+W` 关闭侧边页面、`Ctrl+Alt+W` 关闭所有页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
+一个 DSH NEXT 桌面端工具插件：把连续语音输入（内置本地 Qwen3-ASR 0.6B provider，缺模型时回退 SenseVoiceSmall）、简单快捷键、`Ctrl+W` 关闭侧边页面、`Ctrl+Alt+W` 关闭所有页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
 
 它由两个本地插件合并而来：`dsh-voice-autoenhance`（连续语音）和 `dsh-quick-keys`（快捷键桥接、侧边页面关闭、Markdown 目录与 quote 默认项迁移）。
 
-> **配置新电脑：** 直接把本仓库地址交给 DSH 助手，并让它阅读下方「新电脑安装与配置（完整指令）」按步骤执行即可。该节包含要安装的插件、完整 Profile 配置、桌面偏好、AGENTS.md、验证清单和注意事项。
+> **安装或更新电脑：** 直接把本仓库地址交给 DSH 助手，并让它阅读下方「安装与配置（完整指令）」按步骤执行即可。新电脑从零安装；旧电脑先检查当前版本，再只补齐和更新缺少的配置。该节包含要安装的插件、Qwen3-ASR 本地模型、完整 Profile 配置、桌面偏好、AGENTS.md、验证清单和注意事项。
 
 ## 功能
 
 - **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。使用官方语音输入 Bundle 提供的 `remote.speech`；每段默认 30 秒（满足静音条件可提前）转写，结果插入当前光标位置（不再追加到末尾），不自动发送、不自动增强。录音中按 **Esc** 会取消当前录音并中止后续转写（未改动的已写入片段会撤回）；录音中再次按 **Alt+M** 或停止按钮仍是正常停止并转写。**语音修订模式默认关闭**（可在 **设置 → 通用 → 交互 → 语音修订模式** 手动开启）：开启后正常录音结束时手动修改本次转写，停顿约 1 秒就会把改动记成纠正词条；设置里可查看已学习条数或清空学习记录。升级到本版本会关闭旧的默认配置并清空此前自动学习词条，内置术语表不受影响。
-  - **注意 DSH 0.3 的默认识别器变化**：官方语音输入 Bundle 的默认值从本地 SenseVoice 改为 `auto`；有 DeepSeek 账号或 API Key 时会走云端并计费。要继续使用本地 SenseVoice，请在 profile 的 `speech-to-text` 配置中设置 `defaultProvider: sensevoice-local`（本 README 的「新电脑安装与配置（完整指令）」已包含）。
+- **本地 Qwen3-ASR 0.6B（v0.3.0 起）**：Host 端通过官方 `speechToText.register()` 注册本地 provider `qwen3-asr-local`（显示名 `Qwen3-ASR 0.6B (INT8, CPU)`），使用官方语音 Bundle 自带的 `sherpa-onnx-node` 运行时。模型约 945 MB，需用仓库的 `scripts/install-qwen3-asr.ps1` 下载到 `C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25`，不随插件包分发。本机 CPU 实测约 0.20–0.44 实时因子，约为 SenseVoiceSmall 的 1/6–1/12 速度；模型缺失或插件禁用时自动回退官方 SenseVoiceSmall。
+  - **注意 DSH 0.3 的默认识别器变化**：官方语音输入 Bundle 的默认值从本地 SenseVoice 改为 `auto`；有 DeepSeek 账号或 API Key 时可能走云端并计费。本 README 的 `speech-to-text` 配置使用 `defaultProvider: auto` 和 `autoOrder: [qwen3-asr-local, sensevoice-local]`：优先本地 Qwen3-ASR，缺模型时回退本地 SenseVoiceSmall，不会把 `deepseek-asr` 放进自动顺序。旧版的 `defaultProvider: sensevoice-local` 也可继续使用，但不会用到 Qwen3。
   - **本地术语纠正**：每片转写结果进入输入框前，先用内置的通用高置信映射纠正误识别（如 `MCPA → MCP`、`MCC → MLCC`、`智人体 → 智能体`、`数据管系 → 数据管道`、`findall → find-all`）。不调用额外模型，不增加费用；有歧义的实验/实业/事业、主动/被动等不自动替换。个人补充词表保存在本机 `localStorage` 的 `dsh-voice-continuous:corrections:v1`，不随包公开。
 - **桌面端快捷键**：
   - `Alt+E`：触发 `dsh-quick-prompt` 的「增强」
@@ -30,7 +31,9 @@
 
 这个插件本身不导入其他社区插件，但完整功能需要：
 
-- 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务；其中包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。语音模型首次使用需启用 Bundle 并下载。
+- 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
+- 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.0 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -39,6 +42,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.0；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -60,7 +64,7 @@ voice-autoenhance.toggle      Alt+M
 
 ## 限制
 
-- 语音识别是否在本地完成取决于官方语音 Bundle 的识别器设置；本插件自身不强制 provider，请按上面的 `sensevoice-local` 配置固定为本地。使用系统默认麦克风，模型来自官方语音输入 Bundle。长时间后台挂起等行为按页面可见性处理。
+- 语音识别默认使用本插件注册的本地 `qwen3-asr-local`（Qwen3-ASR 0.6B INT8，CPU），模型缺失或本插件被禁用时按 `autoOrder` 回退本地 `sensevoice-local`，不要选 `deepseek-asr`。Qwen3-ASR 明显更慢（本机 CPU 约 0.2–0.44 实时因子）且需要约 945 MB 磁盘；使用系统默认麦克风。若禁用 toolkit，官方 SenseVoice/麦克风 UI 自动恢复。长时间后台挂起等行为按页面可见性处理。
 - 快捷键通过点击已加载插件的按钮工作；Markdown 目录通过读取右侧栏预览 DOM 注入。若 `dsh-quick-ask`、`dsh-quick-prompt`、`dsh-quick-toc` 或 DSH 预览 DOM 改版，可能需要更新本插件。
 - Markdown 目录从已加载的内容生成；长文档继续加载后续分页时标题会逐步出现。文件导航器以覆盖模式打开时，目录列会随内容一起隐藏。
 - 官方语音输入的活动区 UI 会被本插件的活动区组件遮蔽；禁用本插件会恢复官方单次语音 UI。
@@ -71,18 +75,18 @@ voice-autoenhance.toggle      Alt+M
 
 ---
 
-## 新电脑安装与配置（完整指令）
+## 安装与配置（完整指令）
 
-下面这段是完整的操作说明，可直接交给 DSH 助手逐项执行。
+下面这段是完整的操作说明，适用于新电脑首次配置，也适用于旧电脑按当前版本更新；可直接交给 DSH 助手逐项执行。
 
-你是 DSH 助手。请把这台新电脑上的 DSH NEXT 配置成我的常用桌面环境。只改 DSH 的插件和配置，不要改密码、登录态、会话、工作区数据；不要发布任何内容。先检查当前 DSH 版本、profile 目录和已安装插件，备份 profile 的 package.json、pnpm-lock.yaml、cordis.patch.yml，再开始。遇到无法完成或版本不兼容的步骤，停下来告诉我，不要猜测。
+你是 DSH 助手。请把这台电脑上的 DSH NEXT 安装或更新成我的常用桌面环境。先判断它是新电脑还是旧电脑：新电脑按需安装；旧电脑先核对版本、保留已有配置，只补缺和更新，不要推倒重来。只改 DSH 的插件和配置，不要改密码、登录态、会话、工作区数据；不要发布任何内容。先检查当前 DSH 版本、profile 目录和已安装插件，备份 profile 的 package.json、pnpm-lock.yaml、cordis.patch.yml，再开始。遇到无法完成或版本不兼容的步骤，停下来告诉我，不要猜测。
 
 目标环境：Windows 版 DSH NEXT，desktop profile。当前以 DSH 2.0.29-next / 核心 0.3.0-rc.3 为兼容基准。
 
 一、要安装/启用的组件
 
 1. 官方可选 Bundle：
-   - 必须启用：@deepseek-ai/dsh-experimental-voice-input-bundle（提供语音识别服务；DSH 0.3 起默认 auto 会走云端，本配置会固定成本地 SenseVoice）
+   - 必须启用：@deepseek-ai/dsh-experimental-voice-input-bundle（提供 remote.speech 与 sherpa-onnx-node；本配置优先使用本地 Qwen3-ASR 0.6B，缺模型时回退本地 SenseVoice，不走云端）
    - 推荐启用：dshmarket（插件市场）
    - 可选：@deepseek-ai/dsh-experimental-inspector-profile
    - 可选：@agents-anywhere/dsh-bridge-next（只有使用 Agents Anywhere 远程访问时才需要；不用就不用）
@@ -91,15 +95,15 @@ voice-autoenhance.toggle      Alt+M
    - @ryuu-64/dsh-find-all@0.1.26
    - dsh-quick-prompt@0.1.0
    - dsh-quick-toc@0.10.15
-   - 注意：`@ryuu-64/dsh-find-all@0.1.26` 的版本声明只覆盖到 DSH 0.3.0-rc.2；如果新设备是 0.3.0-rc.3，它会被拒绝。豁免只是跳过版本检查，不保证完全兼容，最坏可能导致插件报错或崩溃；用户已在当前机器接受这一风险。可以先检查上游有没有支持 rc.3 的新版本；若同是 0.3.0-rc.3 且没有更新，可设置 `@ryuu-64/dsh-find-all@0.1.26` 对 `0.3.0-rc.3` 的版本豁免并确认已加载。
+   - 注意：`@ryuu-64/dsh-find-all@0.1.26` 的版本声明只覆盖到 DSH 0.3.0-rc.2；如果当前机器是 0.3.0-rc.3，它会被拒绝。豁免只是跳过版本检查，不保证完全兼容，最坏可能导致插件报错或崩溃；用户已在当前机器接受这一风险。可以先检查上游有没有支持 rc.3 的新版本；若同是 0.3.0-rc.3 且没有更新，可设置 `@ryuu-64/dsh-find-all@0.1.26` 对 `0.3.0-rc.3` 的版本豁免并确认已加载。
 3. 署名 fork（不要安装上游 dsh-quick-ask）：
    - dsh-quick-ask-fixed@0.1.2
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
-   - 这是带 transport 修复的 quick-ask；如果新设备已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
+   - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-   - dsh-afuli-toolkit@0.2.10
+   - dsh-afuli-toolkit@0.3.0
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
-   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
+   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
 
 安装这两个 GitHub 插件时，优先用插件管理器直接安装仓库/本地目录；如果插件管理器不支持 GitHub 地址，就克隆或下载后作为本地插件安装：
@@ -117,15 +121,23 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-启用 @deepseek-ai/dsh-experimental-voice-input-bundle 后，让官方语音流程下载 SenseVoice/Silero 模型。如果下载失败或网络不可用，不要伪造文件；告诉我需要从旧电脑复制目录：
+先安装 toolkit 0.3.0 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
-C:\Users\<用户名>\.dsh\speech-to-text\
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1
+```
 
-到新电脑相同位置。
+如果当前目录不是 clone 下来的仓库，可把 [scripts/install-qwen3-asr.ps1](https://raw.githubusercontent.com/aFuLi/dsh-afuli-toolkit/main/scripts/install-qwen3-asr.ps1) 保存到本机再运行；脚本会从 hf-mirror 下载、失败时回退 huggingface.co，并校验文件大小和 SHA-256。目标目录：
+
+C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25
+
+脚本成功后，目录中应有 `conv_frontend.onnx`、`encoder.int8.onnx`、`decoder.int8.onnx`、`tokenizer\vocab.json`、`tokenizer\merges.txt`、`tokenizer\tokenizer_config.json`（总计约 945 MB）。下载失败或哈希不匹配时不要伪造文件，停下来告诉我，或从旧电脑复制上述整个模型目录到相同位置。
+
+还需要启用官方语音 Bundle，并让官方流程准备 SenseVoice/Silero 作为回退；即使 SenseVoice 没有下载，Qwen3-ASR 模型就绪时语音可以正常工作；如果 Qwen3-ASR 模型缺失，才需要回退模型。
 
 三、Profile 配置
 
-把下面的配置合并进 profile 的 cordis.patch.yml，保留新设备已有的其他配置，不要整份覆盖：
+把下面的配置合并进 profile 的 cordis.patch.yml，保留本机已有的其他配置，不要整份覆盖：
 
 ```yaml
 - id: ui-chat
@@ -167,16 +179,17 @@ C:\Users\<用户名>\.dsh\speech-to-text\
     model: deepseek-flash
     reasoningEffort: max
 
-# 固定本地语音识别（DSH 0.3 起默认 auto 会走云端）
+# 优先本地 Qwen3-ASR 0.6B；缺模型时回退本地 SenseVoice（不放云端 deepseek-asr）
 - id: speech-to-text
   name: "@deepseek-ai/dsh-experimental-speech-to-text"
   config:
-    defaultProvider: sensevoice-local
+    defaultProvider: auto
+    autoOrder: [qwen3-asr-local, sensevoice-local]
 ```
 
 四、桌面偏好
 
-完全退出 DSH 后，把下面的值写入这些文件；保留新设备已有但未列出的其他字段：
+完全退出 DSH 后，把下面的值写入这些文件；保留本机已有但未列出的其他字段：
 
 ```json
 C:\Users\<用户名>\.dsh\desktop-preferences.json
@@ -213,7 +226,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 
 五、AGENTS.md
 
-把下面内容写入 `C:\Users\<用户名>\.dsh\AGENTS.md`；如果新设备已有内容，保留并在末尾合并，不要丢失已有内容：
+把下面内容写入 `C:\Users\<用户名>\.dsh\AGENTS.md`；如果本机已有内容，保留并在末尾合并，不要丢失已有内容：
 
 ```markdown
 # AGENTS.md
@@ -263,7 +276,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
 - 在输出里用鼠标中键点一个本地文件链接（如 .md/.pdf/.xlsx），确认用系统默认软件打开；普通左键仍应在侧边栏预览。
 - 打开「设置 → 通用 → 交互」，确认「对话完成提示音」有开启开关、音色选择、音量滑块和“试听”按钮；试听应有声音。完成一轮对话后应播放一次提示音；关闭开关后不应再响。
-- 确认语音识别服务为 SenseVoiceSmall（INT8）本地识别（`selection.mode = explicit`、`providerId = sensevoice-local`），不是自动/云端。
+- 确认语音识别服务为本地 Qwen3-ASR 0.6B（`providerId = qwen3-asr-local`、显示名 `Qwen3-ASR 0.6B (INT8, CPU)`）；配置为 `defaultProvider: auto`、`autoOrder: [qwen3-asr-local, sensevoice-local]`。如果模型缺失或插件被禁用，确认会回退到本地 SenseVoiceSmall，而不是 DeepSeek 云端。
 - 确认 Alt+M 可开始连续语音；先在输入框已有文字中间放好光标，确认转写结果插在光标处而不是追加到末尾；如果模型不存在，明确告诉我。
 - 录音中按 Esc：确认立即退出录音状态、麦克风停止、没有新增转写文字；再次 Alt+M 开始说话后再按 Alt+M，确认仍按原流程停止并等待转写。
 - 打开「设置 → 通用 → 交互」，确认有「语音修订模式」开关、已学习条数和“清空学习记录”按钮，并确认**默认关闭**、已学习条数为 0。手动开启后录一小段，手动把某个误识别词改成正确词并停顿约 1 秒，确认出现“已记录修订”，之后再次录到同词应自动纠正；关闭开关后手动修改不应再新增学习条目。
