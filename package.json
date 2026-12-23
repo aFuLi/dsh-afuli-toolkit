@@ -1,6 +1,6 @@
 {
   "name": "dsh-afuli-toolkit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Continuous speech input inserted at the cursor with a local Qwen3-ASR 0.6B provider, local glossary corrections, Escape cancellation, and an opt-in revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T for the compact collapsible Markdown outline, middle-click external and local file links, a configurable completion sound, Ctrl+W side-page close, Ctrl+Alt+W close-all pages, and quote reply-by-default off.",
   "license": "MIT",
   "author": "aFuLi",

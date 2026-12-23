@@ -2757,11 +2757,25 @@ window.__ModuleLoader__.load({
       let rightAltDown = false;
       const modalSelector = '[role="dialog"][aria-modal="true"], [data-menu-popup], [role="menu"]';
       const down = (event) => {
-        if (event.code === 'AltRight') rightAltDown = true;
+        if (event.code === 'AltRight') {
+          rightAltDown = true;
+          return;
+        }
         if (event.defaultPrevented || event.repeat) return;
-        const altGraph = rightAltDown || (typeof event.getModifierState === 'function'
-          && event.getModifierState('AltGraph'));
-        if (!altGraph || event.isComposing) return;
+        const altGraphState = typeof event.getModifierState === 'function'
+          && event.getModifierState('AltGraph');
+        // A missed AltRight keyup (common with remote input / IME language
+        // switches) must not turn every later plain M/S into Alt+M/Alt+S.
+        // Require real chord modifiers on the letter event itself; right Alt
+        // on Windows reports Ctrl+Alt, while an AltGraph-only event still
+        // needs both flags. Any non-chord keydown self-heals the stale state.
+        const rightAltChord = rightAltDown && (event.altKey || event.ctrlKey);
+        const altGraphChord = altGraphState && event.altKey && event.ctrlKey;
+        if (!rightAltChord && !altGraphChord) {
+          rightAltDown = false;
+          return;
+        }
+        if (event.isComposing) return;
         const target = event.composedPath
           ? event.composedPath().find((value) => value instanceof Element)
           : event.target;
