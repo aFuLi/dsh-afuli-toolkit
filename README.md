@@ -1,6 +1,6 @@
 # dsh-afuli-toolkit
 
-一个 DSH NEXT 桌面端工具插件：把连续语音输入（内置本地 Qwen3-ASR 0.6B provider，缺模型时回退 SenseVoiceSmall）、简单快捷键、`Ctrl+W` 关闭侧边页面、`Ctrl+Alt+W` 关闭所有页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
+一个 DSH NEXT 桌面端工具插件：把连续语音输入（内置本地 Qwen3-ASR 0.6B provider，缺模型时回退 SenseVoiceSmall）、简单快捷键、`Ctrl+W` 关闭侧边页面、`Ctrl+Alt+Shift+W` 关闭所有页面、右侧栏 Markdown 预览目录合在一个包里，并关闭 Quote 的默认逐条回应。
 
 它由两个本地插件合并而来：`dsh-voice-autoenhance`（连续语音）和 `dsh-quick-keys`（快捷键桥接、侧边页面关闭、Markdown 目录与 quote 默认项迁移）。
 
@@ -20,7 +20,7 @@
   - `Alt+M`：开始/停止连续语音
   - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。
 - **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
-- **`Ctrl+Alt+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。
+- **`Ctrl+Alt+Shift+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。旧版 `Ctrl+Alt+W` 会与微信的全局快捷键冲突，v0.3.2 起改为 `Ctrl+Alt+Shift+W`；升级后会自动替换旧绑定。
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
 - **中键打开本地文件链接**：在输出内容里用鼠标中键点击本地 Markdown 文件链接或文件按钮，会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。
@@ -33,7 +33,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.1 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.2 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -42,7 +42,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.1；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.2；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -54,7 +54,7 @@ quick-keys.sidechat           Alt+S
 quick-keys.toc                Alt+O
 quick-keys.markdownToc        Alt+T
 quick-keys.closeSidePage      Ctrl+W
-quick-keys.closeAllPages      Ctrl+Alt+W
+quick-keys.closeAllPages      Ctrl+Alt+Shift+W
 voice-autoenhance.toggle      Alt+M
 ```
 
@@ -103,9 +103,9 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-   - dsh-afuli-toolkit@0.3.1
+   - dsh-afuli-toolkit@0.3.2
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
-   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
+   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
 
 安装这两个 GitHub 插件时，优先用插件管理器直接安装仓库/本地目录；如果插件管理器不支持 GitHub 地址，就克隆或下载后作为本地插件安装：
@@ -123,7 +123,7 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-先安装 toolkit 0.3.1 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
+先安装 toolkit 0.3.2 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1
@@ -251,7 +251,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 常用插件：`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all`、`dsh-quick-ask-fixed`、`dsh-quick-prompt`、`dsh-quick-toc`、`dsh-afuli-toolkit`。
 - 已停用，不要主动重装：`dsh-session-delete`、`dsh-pet`。
 - 引用和评论默认不勾选「让模型逐条回应」。
-- 快捷键：`Alt+Q/C/B/L` 引用相关；`Ctrl+F` 当前对话查找；`Ctrl+Shift+,` 跨对话搜索；`Alt+M` 连续语音；`Alt+E` 增强当前提示词；`Alt+S` 侧边快速提问；`Alt+O` 对话大纲；`Alt+T` 折叠/展开 Markdown 预览目录（桌面端默认绑定，Web 端不设默认键）；`Ctrl+W` 关闭当前侧边页面（左侧栏全局页面或右侧栏标签，不关闭窗口）；`Ctrl+Alt+W` 关闭所有页面（右侧栏当前会话全部标签和左侧栏全局页面）。
+- 快捷键：`Alt+Q/C/B/L` 引用相关；`Ctrl+F` 当前对话查找；`Ctrl+Shift+,` 跨对话搜索；`Alt+M` 连续语音；`Alt+E` 增强当前提示词；`Alt+S` 侧边快速提问；`Alt+O` 对话大纲；`Alt+T` 折叠/展开 Markdown 预览目录（桌面端默认绑定，Web 端不设默认键）；`Ctrl+W` 关闭当前侧边页面（左侧栏全局页面或右侧栏标签，不关闭窗口）；`Ctrl+Alt+Shift+W` 关闭所有页面（右侧栏当前会话全部标签和左侧栏全局页面）。
 - 右侧栏预览 Markdown 时，左侧目录列由 toolkit 提供，可折叠成 18px 的淡色小箭头，拖动右边缘可调整宽度；点击标题直接跳转。
 - 新建会话默认使用「完全权限」；默认模型为 `deepseek-flash`，`reasoningEffort` 为 `max`。
 - 改 DSH 配置或插件前，先检查实际安装版本和当前 profile，必要时先备份；改完报告改了什么、验证结果和未验证项。
@@ -269,11 +269,11 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
   - Alt+O 对话大纲
   - Alt+T 折叠/展开 Markdown 预览目录
   - Ctrl+W 关闭侧边页面（原 page.close 的 Ctrl+W 已被 toolkit 解绑）
-  - Ctrl+Alt+W 关闭所有页面
+  - Ctrl+Alt+Shift+W 关闭所有页面
 - 选中文字试 Alt+Q / Alt+C；另外确认 Alt+B、Alt+L、Ctrl+F、Ctrl+Shift+,。
 - 确认引用评论框「让模型逐条回应」默认不勾选。
 - 打开设置、插件市场等左侧栏页面，按 Ctrl+W 确认能回到当前对话；打开右侧栏标签，确认 Ctrl+W 关闭当前标签。
-- 打开多个右侧栏标签和/或左侧栏全局页面，按 Ctrl+Alt+W，确认右侧栏全部内容标签关闭并收起、左侧栏全局页面也回到当前对话；Ctrl+W 的当前页关闭行为不受影响。
+- 打开多个右侧栏标签和/或左侧栏全局页面，按 Ctrl+Alt+Shift+W，确认右侧栏全部内容标签关闭并收起、左侧栏全局页面也回到当前对话；Ctrl+W 的当前页关闭行为不受影响。
 - 打开一个 Markdown 文件预览，确认左侧有目录列，点击目录标题能直接跳转；点右上角的收起按钮或按 Alt+T 可折叠成小箭头，再按 Alt+T 可展开，拖动目录右边缘可调宽度。
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
 - 在输出里用鼠标中键点一个本地文件链接（如 .md/.pdf/.xlsx），确认用系统默认软件打开；普通左键仍应在侧边栏预览。

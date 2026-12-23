@@ -1774,11 +1774,11 @@ window.__ModuleLoader__.load({
       }
       let disposed = false;
       let disposeCommand = null;
-      const target = { code: 'KeyW', modifiers: ['primary', 'alt'] };
+      const target = { code: 'KeyW', modifiers: ['primary', 'alt', 'shift'] };
       const prepared = shortcuts.describeBinding(target);
       if (prepared.binding === null) return () => {};
       if (prepared.conflicts.length > 0) {
-        console.warn('[quick-keys] Ctrl+Alt+W is occupied:', prepared.conflicts.join(', '));
+        console.warn('[quick-keys] Ctrl+Alt+Shift+W is occupied:', prepared.conflicts.join(', '));
         return () => {};
       }
       const prepare = async () => {
@@ -1789,7 +1789,7 @@ window.__ModuleLoader__.load({
         }
         if (disposed) return;
         if (shortcuts.config.getSnapshot().status !== 'ready') {
-          console.warn('[quick-keys] shortcut config is not ready; Ctrl+Alt+W close-all is unavailable');
+          console.warn('[quick-keys] shortcut config is not ready; Ctrl+Alt+Shift+W close-all is unavailable');
           return;
         }
         try {
@@ -1806,7 +1806,7 @@ window.__ModuleLoader__.load({
             }),
           });
         } catch (error) {
-          console.warn('[quick-keys] Ctrl+Alt+W close-all registration failed', error);
+          console.warn('[quick-keys] Ctrl+Alt+Shift+W close-all registration failed', error);
           return;
         }
         if (disposed || typeof disposeCommand !== 'function') return;
@@ -1842,7 +1842,7 @@ window.__ModuleLoader__.load({
         if (!bound) console.warn('[quick-keys] could not bind close-all command after retries');
       };
       void prepare().catch((error) => {
-        console.warn('[quick-keys] Ctrl+Alt+W close-all setup failed', error);
+        console.warn('[quick-keys] Ctrl+Alt+Shift+W close-all setup failed', error);
       });
       return () => {
         disposed = true;
