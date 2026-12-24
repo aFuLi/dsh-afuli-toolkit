@@ -2535,6 +2535,167 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // ------------------------------------------------------------------
+    // 阅读位置：回复结束后，长回复从用户本轮指令开始显示
+    // ------------------------------------------------------------------
+    function setupReplyReadingPosition() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      const POLL_MS = 160;
+      const POLL_AFTER_TAIL_MS = 350;
+      const SETTLE_MS = 400;
+      let lastScroller = null;
+      let lastSeenTail = 0;
+      let pendingTurn = null;
+      let detectedAt = 0;
+      let stableTop = null;
+      let stableSince = 0;
+
+      const latestTail = (scroller) => {
+        let latest = 0;
+        for (const row of scroller.querySelectorAll('[data-chat-flow-kind="turn-tail"][data-chat-turn]')) {
+          const turn = Number(row.getAttribute('data-chat-turn'));
+          if (Number.isFinite(turn) && turn > latest) latest = turn;
+        }
+        return latest;
+      };
+      const isRunning = () => document.querySelector('[data-chat-running]') !== null;
+
+      const tick = () => {
+        const scroller = document.querySelector('[data-conversation-scroll]');
+        if (scroller === null) {
+          lastScroller = null;
+          pendingTurn = null;
+          return;
+        }
+        const running = isRunning();
+        const latest = latestTail(scroller);
+        const now = Date.now();
+        if (scroller !== lastScroller) {
+          lastScroller = scroller;
+          lastSeenTail = latest;
+          pendingTurn = null;
+          stableTop = null;
+          stableSince = 0;
+          return;
+        }
+        const newlyCompleted = latest > lastSeenTail && latest > 0;
+        if (newlyCompleted) {
+          lastSeenTail = Math.max(lastSeenTail, latest);
+          pendingTurn = latest;
+          detectedAt = now;
+          stableTop = null;
+          stableSince = 0;
+        }
+        if (pendingTurn === null) return;
+        if (running) {
+          stableTop = null;
+          stableSince = 0;
+          return;
+        }
+        if (now - detectedAt < POLL_AFTER_TAIL_MS) return;
+
+        const top = scroller.scrollTop;
+        const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (floor - top > 2) {
+          // The reader scrolled away during the reply. Never fight a manual reading position.
+          stableTop = null;
+          stableSince = 0;
+          if (now - detectedAt > 2500) pendingTurn = null;
+          return;
+        }
+        if (stableTop === null || Math.abs(stableTop - top) >= 1) {
+          stableTop = top;
+          stableSince = now;
+          return;
+        }
+        if (now - stableSince < SETTLE_MS) return;
+
+        const turn = pendingTurn;
+        pendingTurn = null;
+        const users = scroller.querySelectorAll(
+          `[data-chat-flow-kind="user"][data-chat-turn="${turn}"]`,
+        );
+        const userRow = users[users.length - 1];
+        if (!userRow) return;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const userRect = userRow.getBoundingClientRect();
+        // Short reply: the user's own message is still visible in the bottom view.
+        if (userRect.top >= scrollerRect.top - 1) return;
+        // Long reply: put the user's last instruction at the top of the reading viewport.
+        const target = Math.max(0, top + userRect.top - scrollerRect.top);
+        scroller.scrollTop = target;
+      };
+      const timer = window.setInterval(tick, POLL_MS);
+      return () => window.clearInterval(timer);
+    }
+
+    // ------------------------------------------------------------------
+    // 提示词增强：让长草稿显示前端，并把光标放到开头
+    // ------------------------------------------------------------------
+    function setupEnhancedDraftStart() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      const states = new WeakMap();
+      let frame = null;
+
+      const placeCaretAtDraftStart = (seat) => {
+        const scroller = seat.querySelector('[data-input-scroll]');
+        const input = seat.querySelector('[data-composer-input]');
+        if (!scroller || !input) return null;
+        const doc = input.ownerDocument;
+        const active = doc.activeElement;
+        if (active === input || (active && typeof input.contains === 'function' && input.contains(active))) {
+          try {
+            const selection = doc.defaultView ? doc.defaultView.getSelection() : null;
+            if (selection) {
+              const range = doc.createRange();
+              const walker = doc.createTreeWalker(input, 4);
+              let first = walker.nextNode();
+              while (first && !(first.nodeValue && first.nodeValue.length > 0)) first = walker.nextNode();
+              if (first) range.setStart(first, 0);
+              else range.setStart(input, 0);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+          } catch {
+            /* Selection APIs may be unavailable while the input is locked. */
+          }
+        }
+        scroller.scrollTop = 0;
+        return scroller;
+      };
+
+      const tick = () => {
+        for (const button of document.querySelectorAll(
+          '[data-dsh-plugin="quick-prompt"][data-dsh-part="enhance"][data-busy]',
+        )) {
+          const busy = button.getAttribute('data-busy') === '1';
+          const previous = states.get(button);
+          if (previous && previous.busy && !busy) {
+            const root = button.closest('.dsh-pb-root') || button.parentElement;
+            const succeeded = Boolean(root && root.querySelector('.dsh-pb-revert') !== null);
+            if (succeeded) {
+              const seat = button.closest('[data-composer-seat]') || document;
+              const scroller = placeCaretAtDraftStart(seat);
+              if (scroller !== null) {
+                if (frame !== null) window.cancelAnimationFrame(frame);
+                frame = window.requestAnimationFrame(() => {
+                  frame = null;
+                  if (scroller.isConnected) scroller.scrollTop = 0;
+                });
+              }
+            }
+          }
+          states.set(button, { busy });
+        }
+      };
+      const timer = window.setInterval(tick, 100);
+      return () => {
+        window.clearInterval(timer);
+        if (frame !== null) window.cancelAnimationFrame(frame);
+      };
+    }
+
     function normalizeCompletionSoundPrefs(input) {
       const source = input && typeof input === 'object' ? input : {};
       const volume = Number(source.volume);
@@ -2832,16 +2993,18 @@ window.__ModuleLoader__.load({
         console.warn('[dsh-quick-keys] completion sound settings failed:', error);
       }
       ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
+      ctx.effect(() => setupReplyReadingPosition(), 'quick-keys: reply reading position');
+      ctx.effect(() => setupEnhancedDraftStart(), 'quick-keys: enhanced draft starts at top');
     }
 
-    const inject = ['shortcuts', 'layout', 'sidebarRight', 'slots', 'remote', 'uiSession', 'uiSession.sessionStatus'];
+    const inject = ['shortcuts', 'layout', 'sidebarRight', 'slots', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'uiSession', 'uiSession.sessionStatus'];
     return { name: 'dsh-quick-keys', inject, apply };
     })();
     function apply(ctx) {
       voicePlugin.apply(ctx);
       quickKeysPlugin.apply(ctx);
     }
-    const inject = ['remote', 'slots', 'shortcuts', 'layout', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus'];
+    const inject = ['shortcuts', 'layout', 'sidebarRight', 'slots', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'uiSession', 'uiSession.sessionStatus'];
     return { name: 'dsh-afuli-toolkit', inject, apply };
   },
 });
