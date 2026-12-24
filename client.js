@@ -1333,14 +1333,22 @@ window.__ModuleLoader__.load({
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
       let held = null;
       let heldTimer = null;
-      let lastShortSpace = null;
+      let pendingSpace = null;
+      let spaceDecisionTimer = null;
       const DOUBLE_SPACE_MIN_GAP_MS = 70;
       const DOUBLE_SPACE_MAX_GAP_MS = 350;
+      const SPACE_DECISION_DELAY_MS = DOUBLE_SPACE_MAX_GAP_MS + 30;
 
       const clearHeldTimer = () => {
         if (heldTimer !== null) {
           window.clearTimeout(heldTimer);
           heldTimer = null;
+        }
+      };
+      const clearSpaceDecisionTimer = () => {
+        if (spaceDecisionTimer !== null) {
+          window.clearTimeout(spaceDecisionTimer);
+          spaceDecisionTimer = null;
         }
       };
       const composerForSpace = (event) => {
@@ -1353,30 +1361,74 @@ window.__ModuleLoader__.load({
         if (input.getAttribute('aria-disabled') === 'true') return null;
         return input;
       };
+      const insertPendingSpace = (pending) => {
+        if (!pending) return false;
+        let inserted = false;
+        try {
+          if (inputActions && typeof inputActions.insertText === 'function') {
+            inserted = inputActions.insertText(' ', pending.span) === true;
+          }
+        } catch {
+          inserted = false;
+        }
+        if (inserted) return true;
+        try {
+          const active = document.activeElement;
+          if (
+            active && typeof active.closest === 'function'
+            && pending.composer && pending.composer.isConnected
+            && pending.composer.contains(active)
+            && typeof document.execCommand === 'function'
+          ) {
+            return document.execCommand('insertText', false, ' ') !== false;
+          }
+        } catch {
+          /* A stale insertion span is already reported by insertText returning false. */
+        }
+        return false;
+      };
+      // A short Space is held back briefly so a second tap can send without ever
+      // inserting the first space. Any other key/click or the timeout commits it.
+      const flushPendingSpace = () => {
+        clearSpaceDecisionTimer();
+        const pending = pendingSpace;
+        pendingSpace = null;
+        if (pending) insertPendingSpace(pending);
+      };
+      const queueSingleSpace = (current, now) => {
+        clearSpaceDecisionTimer();
+        pendingSpace = { at: now, composer: current.composer, span: current.span };
+        spaceDecisionTimer = window.setTimeout(() => {
+          spaceDecisionTimer = null;
+          const pending = pendingSpace;
+          pendingSpace = null;
+          if (pending) insertPendingSpace(pending);
+        }, SPACE_DECISION_DELAY_MS);
+      };
       const finishSpaceHold = (allowShortSpace) => {
         if (held === null) return;
         const current = held;
         held = null;
         clearHeldTimer();
         if (current.triggered) {
-          lastShortSpace = null;
+          flushPendingSpace();
           if (phase === 'recording') stopRecording();
           else if (phase === 'starting') spaceReleasePending = true;
           return;
         }
-        if (!allowShortSpace) return;
+        if (!allowShortSpace) {
+          flushPendingSpace();
+          return;
+        }
         const now = Date.now();
-        const previous = lastShortSpace;
+        const previous = pendingSpace;
         if (
           previous !== null
           && previous.composer === current.composer
           && current.composer.isConnected
         ) {
           const gap = now - previous.at;
-          // Trial design: double-tap sends only when the gap between the first
-          // release and second release is at least 200 ms and at most 600 ms.
           if (gap >= DOUBLE_SPACE_MIN_GAP_MS && gap <= DOUBLE_SPACE_MAX_GAP_MS) {
-            lastShortSpace = null;
             const phaseName = current.composer.getAttribute('data-phase');
             const hasDraft = latestDraft.trim() !== ''
               || String(current.composer.textContent || '').trim() !== '';
@@ -1387,37 +1439,21 @@ window.__ModuleLoader__.load({
               && typeof inputActions.submit === 'function'
             ) {
               try {
+                clearSpaceDecisionTimer();
+                pendingSpace = null;
                 inputActions.submit();
                 return;
               } catch {
-                /* Fall through to one short space if submit refused. */
+                pendingSpace = previous;
+                /* Fall through to commit both ordinary spaces if submit refused. */
               }
             }
           }
         }
-        let inserted = false;
-        try {
-          if (inputActions && typeof inputActions.insertText === 'function') {
-            inserted = inputActions.insertText(' ', current.span) === true;
-          }
-        } catch {
-          inserted = false;
-        }
-        if (!inserted) {
-          try {
-            const active = document.activeElement;
-            if (
-              active && typeof active.closest === 'function'
-              && active.closest('[data-composer-input]') !== null
-              && typeof document.execCommand === 'function'
-            ) {
-              document.execCommand('insertText', false, ' ');
-            }
-          } catch {
-            /* A stale insertion span is already reported by insertText returning false. */
-          }
-        }
-        lastShortSpace = { at: now, composer: current.composer };
+        // Not a sendable double-tap: commit the previous short space first, then
+        // hold this tap for its own possible partner.
+        flushPendingSpace();
+        queueSingleSpace(current, now);
       };
       const onKeyDown = (event) => {
         if (!composerForSpace(event) || held === null) return;
@@ -1435,10 +1471,10 @@ window.__ModuleLoader__.load({
         }
         const input = composerForSpace(event);
         // Only two consecutive Space taps with no other key/pointer action
-        // between them can form a double-tap send. Any intervening key or click
-        // makes the previous short Space an ordinary space.
+        // between them can form a double-tap send. Any intervening key commits
+        // a pending single space before that key is handled by the editor.
         if (!input) {
-          if (!event.repeat) lastShortSpace = null;
+          flushPendingSpace();
           return;
         }
         if (event.repeat) return;
@@ -1459,7 +1495,7 @@ window.__ModuleLoader__.load({
           if (held === null) return;
           if (phase !== 'idle') return;
           held.triggered = true;
-          lastShortSpace = null;
+          flushPendingSpace();
           spaceReleasePending = false;
           void startRecording();
         }, config.spaceHoldMs);
@@ -1471,13 +1507,13 @@ window.__ModuleLoader__.load({
         finishSpaceHold(true);
       };
       const onBlur = () => {
-        lastShortSpace = null;
+        flushPendingSpace();
         finishSpaceHold(false);
       };
-      const onPointerDown = () => { lastShortSpace = null; };
+      const onPointerDown = () => { flushPendingSpace(); };
       const onVisibility = () => {
         if (document.hidden) {
-          lastShortSpace = null;
+          flushPendingSpace();
           finishSpaceHold(false);
         }
       };
@@ -1488,8 +1524,9 @@ window.__ModuleLoader__.load({
       document.addEventListener('visibilitychange', onVisibility);
       return () => {
         clearHeldTimer();
+        clearSpaceDecisionTimer();
         held = null;
-        lastShortSpace = null;
+        pendingSpace = null;
         window.removeEventListener('keydown', onCaptureKeyDown, true);
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onBlur);
