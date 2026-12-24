@@ -2759,7 +2759,8 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------
     function setupReplyReadingPosition(ctx) {
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
-      const POLL_MS = 50;
+      const PUMP_DELAY_MS = 60;
+      const FALLBACK_POLL_MS = 250;
       const START_DELAY_MS = 300;
       const SETTLE_MS = 350;
       const ALIGN_TIMES_MS = [0, 60, 140, 240, 380, 540, 720, 900, 1100];
@@ -2776,6 +2777,7 @@ window.__ModuleLoader__.load({
       let stableSince = 0;
       let holdToken = 0;
       let holdTimer = null;
+      let pumpTimer = null;
 
       const latestTail = (scroller) => {
         let latest = 0;
@@ -2811,6 +2813,7 @@ window.__ModuleLoader__.load({
         pending = { reason, sessionId, force, detectedAt: Date.now() };
         stableSignature = '';
         stableSince = 0;
+        wakeAlign();
       };
       // Keep correcting the user-row position across DSH's ~500 ms reader-movement sampling
       // window. Without this, DSH may still own "follow tail" and snap back to the bottom
@@ -2824,14 +2827,15 @@ window.__ModuleLoader__.load({
           holdTimer = null;
           if (token !== holdToken || !scroller.isConnected) return;
           const row = userRow.isConnected ? userRow : lastUserRow(scroller);
-          if (!row) return;
-          const scrollerRect = scroller.getBoundingClientRect();
-          const rowRect = row.getBoundingClientRect();
-          const delta = rowRect.top - scrollerRect.top;
-          if (Math.abs(delta) > 0.5) {
-            const before = scroller.scrollTop;
-            scroller.scrollTop = Math.max(0, before + delta);
-            if (Math.abs(scroller.scrollTop - before) < 0.5) return;
+          if (row) {
+            const scrollerRect = scroller.getBoundingClientRect();
+            const rowRect = row.getBoundingClientRect();
+            const delta = rowRect.top - scrollerRect.top;
+            if (Math.abs(delta) > 0.5) {
+              const before = scroller.scrollTop;
+              scroller.scrollTop = Math.max(0, before + delta);
+              if (Math.abs(scroller.scrollTop - before) < 0.5) return;
+            }
           }
           index += 1;
           if (index < ALIGN_TIMES_MS.length) {
@@ -2856,6 +2860,7 @@ window.__ModuleLoader__.load({
               pending.detectedAt = Date.now();
               stableSignature = '';
               stableSince = 0;
+              wakeAlign();
             } else if (pending === null) {
               schedulePending('completed', sid, false);
             }
@@ -2984,13 +2989,49 @@ window.__ModuleLoader__.load({
         alignToUserRow(scroller, userRow);
       };
 
-      const timer = window.setInterval(tick, POLL_MS);
+      // Idle cost is zero polling: completion comes from uiSession.sessionStatus and
+      // session changes from uiSession.adapter.current. A short pump runs only while
+      // a reply/switch alignment is pending; older DSH builds without those observables
+      // fall back to a low-frequency poll.
+      function wakeAlign() {
+        if (pumpTimer !== null) return;
+        pumpTimer = window.setTimeout(runPump, 0);
+      }
+      function runPump() {
+        pumpTimer = null;
+        tick();
+        if (pending !== null && pumpTimer === null) {
+          pumpTimer = window.setTimeout(runPump, PUMP_DELAY_MS);
+        }
+      }
+      let unsubscribeCurrent = () => {};
+      const currentObservable = uiSession && uiSession.adapter && uiSession.adapter.current;
+      const currentReadable = Boolean(
+        currentObservable
+        && typeof currentObservable.getSnapshot === 'function'
+        && typeof currentObservable.subscribe === 'function',
+      );
+      if (currentReadable) {
+        unsubscribeCurrent = currentObservable.subscribe(() => {
+          if (currentSessionId(ctx) !== lastSession) wakeAlign();
+        });
+      }
+      let fallbackTimer = null;
+      if (!statusReadable || !currentReadable) {
+        fallbackTimer = window.setInterval(tick, FALLBACK_POLL_MS);
+      }
+      tick();
       const cancelOnGesture = () => cancelHold();
       const gestures = ['wheel', 'pointerdown', 'touchstart'];
       for (const type of gestures) document.addEventListener(type, cancelOnGesture, true);
       return () => {
-        window.clearInterval(timer);
+        if (pumpTimer !== null) {
+          window.clearTimeout(pumpTimer);
+          pumpTimer = null;
+        }
+        if (fallbackTimer !== null) window.clearInterval(fallbackTimer);
         unsubscribeStatus();
+        unsubscribeCurrent();
         cancelHold();
         for (const type of gestures) document.removeEventListener(type, cancelOnGesture, true);
       };
