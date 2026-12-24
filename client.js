@@ -1434,7 +1434,14 @@ window.__ModuleLoader__.load({
           return;
         }
         const input = composerForSpace(event);
-        if (!input || event.repeat) return;
+        // Only two consecutive Space taps with no other key/pointer action
+        // between them can form a double-tap send. Any intervening key or click
+        // makes the previous short Space an ordinary space.
+        if (!input) {
+          if (!event.repeat) lastShortSpace = null;
+          return;
+        }
+        if (event.repeat) return;
         if (phase !== 'idle') return;
         if (
           !inputActions
@@ -1467,6 +1474,7 @@ window.__ModuleLoader__.load({
         lastShortSpace = null;
         finishSpaceHold(false);
       };
+      const onPointerDown = () => { lastShortSpace = null; };
       const onVisibility = () => {
         if (document.hidden) {
           lastShortSpace = null;
@@ -1476,6 +1484,7 @@ window.__ModuleLoader__.load({
       window.addEventListener('keydown', onCaptureKeyDown, true);
       window.addEventListener('keyup', onKeyUp, true);
       window.addEventListener('blur', onBlur);
+      document.addEventListener('pointerdown', onPointerDown, true);
       document.addEventListener('visibilitychange', onVisibility);
       return () => {
         clearHeldTimer();
@@ -1484,6 +1493,7 @@ window.__ModuleLoader__.load({
         window.removeEventListener('keydown', onCaptureKeyDown, true);
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onBlur);
+        document.removeEventListener('pointerdown', onPointerDown, true);
         document.removeEventListener('visibilitychange', onVisibility);
       };
     }
