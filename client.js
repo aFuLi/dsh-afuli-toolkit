@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       maxRetries: 2,
       language: 'auto',
       revisionMode: false,
+      spaceHoldMs: 500,
       segmentationVersion: 2,
     };
 
@@ -207,6 +208,7 @@ window.__ModuleLoader__.load({
             if (typeof parsed.revisionMode === 'boolean') {
               config.revisionMode = parsed.revisionMode;
             }
+            config.spaceHoldMs = clamp(parsed.spaceHoldMs, 250, 1500, config.spaceHoldMs);
             if (parsed.segmentationVersion !== 2) {
               // Old local configs treated chunkSeconds as a hard cap and cut
               // after 700 ms of silence. Move them to the pause-targeted
@@ -944,6 +946,7 @@ window.__ModuleLoader__.load({
     let recordingInsertedText = '';
     let speechRemote = null;
     let disposed = false;
+    let spaceReleasePending = false;
 
     function noteRecordingInsertion(before, text, after) {
       try {
@@ -1203,8 +1206,14 @@ window.__ModuleLoader__.load({
         muteGain.connect(audioContext.destination);
 
         setPhase('recording');
+        if (spaceReleasePending) {
+          spaceReleasePending = false;
+          stopRecording();
+          return;
+        }
       } catch (error) {
         if (generation !== recordingGeneration) return;
+        spaceReleasePending = false;
         setPhase('idle');
         cleanupAudio();
         recordingAbort = null;
@@ -1253,6 +1262,7 @@ window.__ModuleLoader__.load({
 
     function cancelRecording() {
       if (phase !== 'recording' && phase !== 'starting' && phase !== 'stopping') return false;
+      spaceReleasePending = false;
       const rolledBack = rollbackRecordingInsertions();
       recordingGeneration += 1;
       const abort = recordingAbort;
@@ -1288,6 +1298,120 @@ window.__ModuleLoader__.load({
       };
       window.addEventListener('keydown', onKeyDown, true);
       return () => window.removeEventListener('keydown', onKeyDown, true);
+    }
+
+    function setupHoldSpaceVoice() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      let held = null;
+      let heldTimer = null;
+
+      const clearHeldTimer = () => {
+        if (heldTimer !== null) {
+          window.clearTimeout(heldTimer);
+          heldTimer = null;
+        }
+      };
+      const composerForSpace = (event) => {
+        if (event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey) return null;
+        if (event.isComposing || event.keyCode === 229) return null;
+        const target = event.target;
+        if (!(target instanceof Element)) return null;
+        const input = target.closest('[data-composer-input]');
+        if (!input || !input.isContentEditable) return null;
+        if (input.getAttribute('aria-disabled') === 'true') return null;
+        return input;
+      };
+      const finishSpaceHold = (allowShortSpace) => {
+        if (held === null) return;
+        const current = held;
+        held = null;
+        clearHeldTimer();
+        if (current.triggered) {
+          if (phase === 'recording') stopRecording();
+          else if (phase === 'starting') spaceReleasePending = true;
+          return;
+        }
+        if (!allowShortSpace) return;
+        let inserted = false;
+        try {
+          if (inputActions && typeof inputActions.insertText === 'function') {
+            inserted = inputActions.insertText(' ', current.span) === true;
+          }
+        } catch {
+          inserted = false;
+        }
+        if (inserted) return;
+        try {
+          const active = document.activeElement;
+          if (
+            active && typeof active.closest === 'function'
+            && active.closest('[data-composer-input]') !== null
+            && typeof document.execCommand === 'function'
+          ) {
+            document.execCommand('insertText', false, ' ');
+          }
+        } catch {
+          /* A stale insertion span is already reported by insertText returning false. */
+        }
+      };
+      const onKeyDown = (event) => {
+        if (!composerForSpace(event) || held === null) return;
+        // Auto-repeat belongs to the same held Space; never let it insert more spaces
+        // while the recording threshold is pending or after recording has started.
+        if (event.code === 'Space') {
+          event.preventDefault();
+          if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        }
+      };
+      const onCaptureKeyDown = (event) => {
+        if (held !== null) {
+          onKeyDown(event);
+          return;
+        }
+        if (!composerForSpace(event) || event.repeat) return;
+        if (phase !== 'idle') return;
+        if (
+          !inputActions
+          || typeof inputActions.captureInsertion !== 'function'
+          || typeof inputActions.insertText !== 'function'
+        ) return;
+        let span = null;
+        try { span = inputActions.captureInsertion(); } catch { span = null; }
+        if (!span) return;
+        event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        held = { span, triggered: false };
+        heldTimer = window.setTimeout(() => {
+          heldTimer = null;
+          if (held === null) return;
+          if (phase !== 'idle') return;
+          held.triggered = true;
+          spaceReleasePending = false;
+          void startRecording();
+        }, config.spaceHoldMs);
+      };
+      const onKeyUp = (event) => {
+        if (event.code !== 'Space' || held === null) return;
+        event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        finishSpaceHold(true);
+      };
+      const onBlur = () => finishSpaceHold(false);
+      const onVisibility = () => {
+        if (document.hidden) finishSpaceHold(false);
+      };
+      window.addEventListener('keydown', onCaptureKeyDown, true);
+      window.addEventListener('keyup', onKeyUp, true);
+      window.addEventListener('blur', onBlur);
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        clearHeldTimer();
+        held = null;
+        window.removeEventListener('keydown', onCaptureKeyDown, true);
+        window.removeEventListener('keyup', onKeyUp, true);
+        window.removeEventListener('blur', onBlur);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
     }
 
     async function transcribeWithRetry(item, signal) {
@@ -1454,9 +1578,11 @@ window.__ModuleLoader__.load({
       const registration = registerShortcut(ctx);
       ctx.effect(() => [registration], 'voice-continuous: shortcut');
       ctx.effect(() => setupEscapeCancel(), 'voice-continuous: escape cancel');
+      ctx.effect(() => setupHoldSpaceVoice(), 'voice-continuous: hold-space voice');
 
       ctx.effect(() => () => {
         disposed = true;
+        spaceReleasePending = false;
         stopRevisionTracking(false);
         const abort = recordingAbort;
         recordingGeneration += 1;
@@ -1539,6 +1665,7 @@ window.__ModuleLoader__.load({
             if (patch.maxRetries !== undefined) config.maxRetries = clamp(patch.maxRetries, 0, 5, config.maxRetries);
             if (typeof patch.language === 'string' && patch.language.trim() !== '') config.language = patch.language.trim();
             if (typeof patch.revisionMode === 'boolean') setRevisionModeEnabled(patch.revisionMode);
+            if (patch.spaceHoldMs !== undefined) config.spaceHoldMs = clamp(patch.spaceHoldMs, 250, 1500, config.spaceHoldMs);
             try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* ignore */ }
           }
           return { ...config };
@@ -2556,17 +2683,25 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------
     // 阅读位置：回复结束后，长回复从用户本轮指令开始显示
     // ------------------------------------------------------------------
-    function setupReplyReadingPosition() {
+    function setupReplyReadingPosition(ctx) {
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
-      const POLL_MS = 160;
-      const POLL_AFTER_TAIL_MS = 350;
-      const SETTLE_MS = 400;
+      const POLL_MS = 150;
+      const START_DELAY_MS = 300;
+      const SETTLE_MS = 350;
+      const ALIGN_TIMES_MS = [0, 60, 140, 240, 380, 540, 720, 900, 1100];
+      const uiSession = typeof ctx?.get === 'function' ? ctx.get('uiSession') : undefined;
+      const status = (uiSession && uiSession.sessionStatus)
+        || (typeof ctx?.get === 'function' ? ctx.get('uiSession.sessionStatus') : undefined);
+      const statusReadable = Boolean(status && typeof status.getSnapshot === 'function' && typeof status.subscribe === 'function');
       let lastScroller = null;
+      let lastSession = currentSessionId(ctx);
       let lastSeenTail = 0;
-      let pendingTurn = null;
-      let detectedAt = 0;
-      let stableTop = null;
+      let baselineReady = false;
+      let pending = null;
+      let stableSignature = '';
       let stableSince = 0;
+      let holdToken = 0;
+      let holdTimer = null;
 
       const latestTail = (scroller) => {
         let latest = 0;
@@ -2577,74 +2712,198 @@ window.__ModuleLoader__.load({
         return latest;
       };
       const isRunning = () => document.querySelector('[data-chat-running]') !== null;
+      const statusSaysRunning = (sessionId) => {
+        if (!statusReadable || sessionId === null || sessionId === undefined) return false;
+        try {
+          const state = status.getSnapshot().get(sessionId);
+          return Boolean(state && state.running);
+        } catch {
+          return false;
+        }
+      };
+      const lastUserRow = (scroller) => {
+        const rows = scroller.querySelectorAll('[data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]');
+        return rows[rows.length - 1] || null;
+      };
+      const cancelHold = () => {
+        holdToken += 1;
+        if (holdTimer !== null) {
+          window.clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      };
+      const schedulePending = (reason, sessionId, force) => {
+        cancelHold();
+        pending = { reason, sessionId, force, detectedAt: Date.now() };
+        stableSignature = '';
+        stableSince = 0;
+      };
+      // Keep correcting the user-row position across DSH's ~500 ms reader-movement sampling
+      // window. Without this, DSH may still own "follow tail" and snap back to the bottom
+      // when a late render changes the content.
+      const alignToUserRow = (scroller, userRow) => {
+        cancelHold();
+        const token = holdToken;
+        const startedAt = Date.now();
+        let index = 0;
+        const apply = () => {
+          holdTimer = null;
+          if (token !== holdToken || !scroller.isConnected) return;
+          const row = userRow.isConnected ? userRow : lastUserRow(scroller);
+          if (!row) return;
+          const scrollerRect = scroller.getBoundingClientRect();
+          const rowRect = row.getBoundingClientRect();
+          const delta = rowRect.top - scrollerRect.top;
+          if (Math.abs(delta) > 0.5) {
+            const before = scroller.scrollTop;
+            scroller.scrollTop = Math.max(0, before + delta);
+            if (Math.abs(scroller.scrollTop - before) < 0.5) return;
+          }
+          index += 1;
+          if (index < ALIGN_TIMES_MS.length) {
+            const delay = Math.max(0, startedAt + ALIGN_TIMES_MS[index] - Date.now());
+            holdTimer = window.setTimeout(apply, delay);
+          }
+        };
+        apply();
+      };
+
+      let unsubscribeStatus = () => {};
+      if (statusReadable) {
+        let previous = new Map();
+        for (const [id, state] of status.getSnapshot()) previous.set(id, Boolean(state && state.running));
+        unsubscribeStatus = status.subscribe(() => {
+          const next = new Map();
+          for (const [id, state] of status.getSnapshot()) next.set(id, Boolean(state && state.running));
+          const sid = currentSessionId(ctx);
+          for (const [id, wasRunning] of previous) {
+            if (!wasRunning || next.get(id) !== false || id !== sid || lastSession === null || sid !== lastSession) continue;
+            if (pending && pending.sessionId === sid && pending.force) {
+              pending.detectedAt = Date.now();
+              stableSignature = '';
+              stableSince = 0;
+            } else if (pending === null) {
+              schedulePending('completed', sid, false);
+            }
+          }
+          previous = next;
+        });
+      }
 
       const tick = () => {
         const scroller = document.querySelector('[data-conversation-scroll]');
+        const now = Date.now();
+        const sid = currentSessionId(ctx);
         if (scroller === null) {
           lastScroller = null;
-          pendingTurn = null;
+          pending = null;
+          stableSignature = '';
+          stableSince = 0;
+          cancelHold();
           return;
         }
-        const running = isRunning();
-        const latest = latestTail(scroller);
-        const now = Date.now();
+        if (sid !== null && sid !== lastSession) {
+          const hadPrevious = lastSession !== null;
+          lastSession = sid;
+          cancelHold();
+          pending = null;
+          stableSignature = '';
+          stableSince = 0;
+          lastScroller = scroller;
+          lastSeenTail = latestTail(scroller);
+          baselineReady = lastSeenTail > 0;
+          // A real session switch should land on the latest turn's user message even if
+          // DSH restored that Session at the tail. The initial plugin mount is only a baseline.
+          if (hadPrevious) schedulePending('session', sid, true);
+          return;
+        }
         if (scroller !== lastScroller) {
           lastScroller = scroller;
+          lastSeenTail = latestTail(scroller);
+          baselineReady = lastSeenTail > 0;
+          pending = null;
+          stableSignature = '';
+          stableSince = 0;
+          cancelHold();
+          return;
+        }
+        const latest = latestTail(scroller);
+        if (!baselineReady) {
+          if (latest > 0) {
+            lastSeenTail = latest;
+            baselineReady = true;
+          }
+        } else if (latest > lastSeenTail) {
           lastSeenTail = latest;
-          pendingTurn = null;
-          stableTop = null;
-          stableSince = 0;
+          if (pending === null && !isRunning() && !statusSaysRunning(sid)) {
+            schedulePending('completed', sid, false);
+          }
+        }
+        if (pending === null) return;
+        if (sid !== null && pending.sessionId !== sid) {
+          pending = null;
+          cancelHold();
           return;
         }
-        const newlyCompleted = latest > lastSeenTail && latest > 0;
-        if (newlyCompleted) {
-          lastSeenTail = Math.max(lastSeenTail, latest);
-          pendingTurn = latest;
-          detectedAt = now;
-          stableTop = null;
-          stableSince = 0;
-        }
-        if (pendingTurn === null) return;
+        if (pending.sessionId === null && sid !== null) pending.sessionId = sid;
+        const running = isRunning() || statusSaysRunning(pending.sessionId);
         if (running) {
-          stableTop = null;
+          stableSignature = '';
           stableSince = 0;
           return;
         }
-        if (now - detectedAt < POLL_AFTER_TAIL_MS) return;
-
-        const top = scroller.scrollTop;
-        const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-        if (floor - top > 2) {
-          // The reader scrolled away during the reply. Never fight a manual reading position.
-          stableTop = null;
-          stableSince = 0;
-          if (now - detectedAt > 2500) pendingTurn = null;
+        if (now - pending.detectedAt < START_DELAY_MS) return;
+        if (latest === 0) {
+          if (now - pending.detectedAt > 1500) pending = null;
           return;
         }
-        if (stableTop === null || Math.abs(stableTop - top) >= 1) {
-          stableTop = top;
+        const signature = `${scroller.scrollTop}|${scroller.scrollHeight}|${scroller.clientHeight}`;
+        if (signature !== stableSignature) {
+          stableSignature = signature;
           stableSince = now;
           return;
         }
         if (now - stableSince < SETTLE_MS) return;
-
-        const turn = pendingTurn;
-        pendingTurn = null;
-        const users = scroller.querySelectorAll(
-          `[data-chat-flow-kind="user"][data-chat-turn="${turn}"]`,
-        );
-        const userRow = users[users.length - 1];
-        if (!userRow) return;
+        const userRow = lastUserRow(scroller);
+        if (userRow === null) {
+          if (now - pending.detectedAt > 2000) pending = null;
+          return;
+        }
         const scrollerRect = scroller.getBoundingClientRect();
         const userRect = userRow.getBoundingClientRect();
-        // Short reply: the user's own message is still visible in the bottom view.
-        if (userRect.top >= scrollerRect.top - 1) return;
-        // Long reply: put the user's last instruction at the top of the reading viewport.
-        const target = Math.max(0, top + userRect.top - scrollerRect.top);
-        scroller.scrollTop = target;
+        if (!pending.force) {
+          const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+          if (floor - scroller.scrollTop > 2) {
+            // The reader scrolled away during the reply. Never fight a manual reading position.
+            pending = null;
+            stableSignature = '';
+            stableSince = 0;
+            return;
+          }
+          if (userRect.top >= scrollerRect.top - 1) {
+            // Short reply: the user's own message is still visible in the bottom view.
+            pending = null;
+            stableSignature = '';
+            stableSince = 0;
+            return;
+          }
+        }
+        pending = null;
+        stableSignature = '';
+        stableSince = 0;
+        alignToUserRow(scroller, userRow);
       };
+
       const timer = window.setInterval(tick, POLL_MS);
-      return () => window.clearInterval(timer);
+      const cancelOnGesture = () => cancelHold();
+      const gestures = ['wheel', 'pointerdown', 'touchstart'];
+      for (const type of gestures) document.addEventListener(type, cancelOnGesture, true);
+      return () => {
+        window.clearInterval(timer);
+        unsubscribeStatus();
+        cancelHold();
+        for (const type of gestures) document.removeEventListener(type, cancelOnGesture, true);
+      };
     }
 
     // ------------------------------------------------------------------
@@ -3011,7 +3270,7 @@ window.__ModuleLoader__.load({
         console.warn('[dsh-quick-keys] completion sound settings failed:', error);
       }
       ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
-      ctx.effect(() => setupReplyReadingPosition(), 'quick-keys: reply reading position');
+      ctx.effect(() => setupReplyReadingPosition(ctx), 'quick-keys: reply reading position');
       ctx.effect(() => setupEnhancedDraftStart(), 'quick-keys: enhanced draft starts at top');
     }
 
