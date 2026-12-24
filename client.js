@@ -191,6 +191,13 @@ window.__ModuleLoader__.load({
       return corrected;
     }
 
+    // Spoken symbols (direct mode). Only slash is registered for now.
+    // Keep "反斜杠" literal because it is a different symbol and is not registered.
+    function applySpokenSymbols(text) {
+      if (typeof text !== 'string') return '';
+      return text.replace(/正斜杠|(?<!反)斜杠/g, '/');
+    }
+
     function loadConfig() {
       const config = { ...CONFIG_DEFAULTS };
       let migrated = false;
@@ -1553,7 +1560,7 @@ window.__ModuleLoader__.load({
             throw new Error(message);
           }
           const transcribed = result.value && typeof result.value.text === 'string' ? result.value.text : '';
-          return applyVoiceCorrections(transcribed);
+          return applySpokenSymbols(applyVoiceCorrections(transcribed));
         } catch (error) {
           if (signal && signal.aborted) throw error;
           lastError = error;
