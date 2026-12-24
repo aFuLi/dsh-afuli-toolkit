@@ -16,7 +16,8 @@ window.__ModuleLoader__.load({
       maxRetries: 2,
       language: 'auto',
       revisionMode: false,
-      spaceHoldMs: 500,
+      spaceHoldMs: 300,
+      spaceHoldVersion: 2,
       segmentationVersion: 2,
     };
 
@@ -209,6 +210,13 @@ window.__ModuleLoader__.load({
               config.revisionMode = parsed.revisionMode;
             }
             config.spaceHoldMs = clamp(parsed.spaceHoldMs, 250, 1500, config.spaceHoldMs);
+            if (parsed.spaceHoldVersion !== 2) {
+              if (parsed.spaceHoldMs === undefined || parsed.spaceHoldMs === 500) {
+                config.spaceHoldMs = 300;
+              }
+              config.spaceHoldVersion = 2;
+              migrated = true;
+            }
             if (parsed.segmentationVersion !== 2) {
               // Old local configs treated chunkSeconds as a hard cap and cut
               // after 700 ms of silence. Move them to the pause-targeted
