@@ -86,6 +86,12 @@ export function registerQwen3Provider(ctx) {
               decoder: path.join(MODEL_DIRECTORY, 'decoder.int8.onnx'),
               tokenizer: path.join(MODEL_DIRECTORY, 'tokenizer'),
               hotwords: '',
+              // Pause-targeted chunks can run longer than 30 seconds.
+              // Audio and output share the KV budget; the old defaults
+              // (512/128) truncated ~33 seconds of speech. 1024/512 was
+              // verified on this machine with a 49-second sample.
+              maxTotalLen: 1024,
+              maxNewTokens: 512,
             },
             tokens: '',
             numThreads: 6,

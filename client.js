@@ -10,12 +10,13 @@ window.__ModuleLoader__.load({
     const CONFIG_KEY = 'dsh-voice-continuous:config';
     const CONFIG_DEFAULTS = {
       chunkSeconds: 30,
-      minChunkSeconds: 20,
-      silenceMs: 700,
+      maxChunkSeconds: 45,
+      silenceMs: 1500,
       silenceThreshold: 0.01,
       maxRetries: 2,
       language: 'auto',
       revisionMode: false,
+      segmentationVersion: 2,
     };
 
     function clamp(value, min, max, fallback) {
@@ -189,13 +190,14 @@ window.__ModuleLoader__.load({
 
     function loadConfig() {
       const config = { ...CONFIG_DEFAULTS };
+      let migrated = false;
       try {
         const raw = localStorage.getItem(CONFIG_KEY);
         if (raw !== null) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             config.chunkSeconds = clamp(parsed.chunkSeconds, 5, 120, config.chunkSeconds);
-            config.minChunkSeconds = clamp(parsed.minChunkSeconds, 1, config.chunkSeconds, config.minChunkSeconds);
+            config.maxChunkSeconds = clamp(parsed.maxChunkSeconds, config.chunkSeconds, 120, config.maxChunkSeconds);
             config.silenceMs = clamp(parsed.silenceMs, 200, 5000, config.silenceMs);
             config.silenceThreshold = clamp(parsed.silenceThreshold, 0.001, 0.2, config.silenceThreshold);
             config.maxRetries = clamp(parsed.maxRetries, 0, 5, config.maxRetries);
@@ -205,12 +207,26 @@ window.__ModuleLoader__.load({
             if (typeof parsed.revisionMode === 'boolean') {
               config.revisionMode = parsed.revisionMode;
             }
+            if (parsed.segmentationVersion !== 2) {
+              // Old local configs treated chunkSeconds as a hard cap and cut
+              // after 700 ms of silence. Move them to the pause-targeted
+              // scheme unless the user had already chosen another silence value.
+              migrated = true;
+              if (parsed.silenceMs === undefined || parsed.silenceMs === 700) {
+                config.silenceMs = CONFIG_DEFAULTS.silenceMs;
+              }
+              config.maxChunkSeconds = Math.max(CONFIG_DEFAULTS.maxChunkSeconds, config.chunkSeconds);
+              config.segmentationVersion = 2;
+            }
           }
         }
       } catch {
         /* 配置损坏则用默认值 */
       }
-      if (config.minChunkSeconds > config.chunkSeconds) config.minChunkSeconds = config.chunkSeconds;
+      if (config.maxChunkSeconds < config.chunkSeconds) config.maxChunkSeconds = config.chunkSeconds;
+      if (migrated) {
+        try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* ignore */ }
+      }
       return config;
     }
 
@@ -1112,8 +1128,8 @@ window.__ModuleLoader__.load({
 
         const chunkSeconds = chunkSampleCount / (audioContext !== null ? audioContext.sampleRate : 48000);
         if (
-          chunkSeconds >= config.chunkSeconds ||
-          (chunkSeconds >= config.minChunkSeconds && silenceSeconds >= config.silenceMs / 1000)
+          chunkSeconds >= config.maxChunkSeconds ||
+          (chunkSeconds >= config.chunkSeconds && silenceSeconds >= config.silenceMs / 1000)
         ) {
           flushChunk();
         }
@@ -1513,14 +1529,16 @@ window.__ModuleLoader__.load({
         getConfig: () => ({ ...config }),
         setConfig: (patch) => {
           if (patch && typeof patch === 'object') {
-            if (patch.chunkSeconds !== undefined) config.chunkSeconds = clamp(patch.chunkSeconds, 5, 120, config.chunkSeconds);
-            if (patch.minChunkSeconds !== undefined) config.minChunkSeconds = clamp(patch.minChunkSeconds, 1, config.chunkSeconds, config.minChunkSeconds);
+            if (patch.chunkSeconds !== undefined) {
+              config.chunkSeconds = clamp(patch.chunkSeconds, 5, 120, config.chunkSeconds);
+              if (config.maxChunkSeconds < config.chunkSeconds) config.maxChunkSeconds = config.chunkSeconds;
+            }
+            if (patch.maxChunkSeconds !== undefined) config.maxChunkSeconds = clamp(patch.maxChunkSeconds, config.chunkSeconds, 120, config.maxChunkSeconds);
             if (patch.silenceMs !== undefined) config.silenceMs = clamp(patch.silenceMs, 200, 5000, config.silenceMs);
             if (patch.silenceThreshold !== undefined) config.silenceThreshold = clamp(patch.silenceThreshold, 0.001, 0.2, config.silenceThreshold);
             if (patch.maxRetries !== undefined) config.maxRetries = clamp(patch.maxRetries, 0, 5, config.maxRetries);
             if (typeof patch.language === 'string' && patch.language.trim() !== '') config.language = patch.language.trim();
             if (typeof patch.revisionMode === 'boolean') setRevisionModeEnabled(patch.revisionMode);
-            if (config.minChunkSeconds > config.chunkSeconds) config.minChunkSeconds = config.chunkSeconds;
             try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* ignore */ }
           }
           return { ...config };
