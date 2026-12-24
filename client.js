@@ -9,9 +9,9 @@ window.__ModuleLoader__.load({
     const HUD_ID = 'dsh-voice-autoenhance-hud';
     const CONFIG_KEY = 'dsh-voice-continuous:config';
     const CONFIG_DEFAULTS = {
-      chunkSeconds: 30,
+      chunkSeconds: 25,
       maxChunkSeconds: 35,
-      silenceMs: 1500,
+      silenceMs: 1000,
       silenceThreshold: 0.01,
       maxRetries: 2,
       language: 'auto',
@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
       spaceHoldMs: 300,
       spaceHoldVersion: 2,
       chunkCapVersion: 2,
-      segmentationVersion: 2,
+      segmentationVersion: 3,
     };
 
     function clamp(value, min, max, fallback) {
@@ -218,16 +218,29 @@ window.__ModuleLoader__.load({
               config.spaceHoldVersion = 2;
               migrated = true;
             }
-            if (parsed.segmentationVersion !== 2) {
-              // Old local configs treated chunkSeconds as a hard cap and cut
-              // after 700 ms of silence. Move them to the pause-targeted
-              // scheme unless the user had already chosen another silence value.
+            if (parsed.segmentationVersion !== 3) {
+              // v2 -> v3 tuning: only migrate values that were still the old
+              // defaults (30 s target / 1500 ms pause). Keep deliberate custom values.
               migrated = true;
-              if (parsed.silenceMs === undefined || parsed.silenceMs === 700) {
-                config.silenceMs = CONFIG_DEFAULTS.silenceMs;
+              if (parsed.segmentationVersion === 2) {
+                if (parsed.chunkSeconds === undefined || parsed.chunkSeconds === 30) {
+                  config.chunkSeconds = CONFIG_DEFAULTS.chunkSeconds;
+                }
+                if (parsed.silenceMs === undefined || parsed.silenceMs === 1500) {
+                  config.silenceMs = CONFIG_DEFAULTS.silenceMs;
+                }
+              } else {
+                // Legacy configs treated chunkSeconds as a hard cap and cut
+                // after 700 ms of silence; move them to the pause-targeted scheme.
+                if (parsed.chunkSeconds === undefined || parsed.chunkSeconds === 30) {
+                  config.chunkSeconds = CONFIG_DEFAULTS.chunkSeconds;
+                }
+                if (parsed.silenceMs === undefined || parsed.silenceMs === 700 || parsed.silenceMs === 1500) {
+                  config.silenceMs = CONFIG_DEFAULTS.silenceMs;
+                }
               }
               config.maxChunkSeconds = Math.max(CONFIG_DEFAULTS.maxChunkSeconds, config.chunkSeconds);
-              config.segmentationVersion = 2;
+              config.segmentationVersion = 3;
             }
             if (parsed.chunkCapVersion !== 2) {
               if (parsed.maxChunkSeconds === undefined || parsed.maxChunkSeconds === 45) {
@@ -2746,7 +2759,7 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------
     function setupReplyReadingPosition(ctx) {
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
-      const POLL_MS = 150;
+      const POLL_MS = 50;
       const START_DELAY_MS = 300;
       const SETTLE_MS = 350;
       const ALIGN_TIMES_MS = [0, 60, 140, 240, 380, 540, 720, 900, 1100];
@@ -2913,11 +2926,27 @@ window.__ModuleLoader__.load({
           stableSince = 0;
           return;
         }
-        if (now - pending.detectedAt < START_DELAY_MS) return;
         if (latest === 0) {
           if (now - pending.detectedAt > 1500) pending = null;
           return;
         }
+        if (pending.force) {
+          // Session switch: align immediately when the new session's rows are present,
+          // without waiting for the settle window, so the first visible frame is already
+          // at the latest instruction. The hold loop below keeps correcting through any
+          // later DSH restore/layout pass.
+          const userRowNow = lastUserRow(scroller);
+          if (userRowNow === null) {
+            if (now - pending.detectedAt > 2000) pending = null;
+            return;
+          }
+          pending = null;
+          stableSignature = '';
+          stableSince = 0;
+          alignToUserRow(scroller, userRowNow);
+          return;
+        }
+        if (now - pending.detectedAt < START_DELAY_MS) return;
         const signature = `${scroller.scrollTop}|${scroller.scrollHeight}|${scroller.clientHeight}`;
         if (signature !== stableSignature) {
           stableSignature = signature;

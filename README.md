@@ -8,7 +8,7 @@
 
 ## 功能
 
-- **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。**v0.4.1 起还支持在输入框内长按 Space 说话**：按住达到 `spaceHoldMs`（v0.4.2 起默认 300 毫秒，可调 250–1500）开始录音，松开空格停止；短按 Space 仍正常输入一个空格，长按等待期间不插入空格，系统重复的 Space 被拦截，录制中失去窗口焦点会自动停止；只在主输入框聚焦时生效。**v0.4.3 起试用双击 Space 发送**：第一次松开到第二次松开的间隔在 200–600 毫秒之间、草稿非空且输入法不在组词时，双击直接发送当前消息；第一下仍写入一个空格，命中双击后不再写第二个空格。使用官方语音输入 Bundle 提供的 `remote.speech`；默认录到约 30 秒后，在连续至少 1.5 秒的自然停顿处切分并转写（最迟 35 秒强制收尾），结果插入当前光标位置（不再追加到末尾），不自动发送、不自动增强。录音中按 **Esc** 会取消当前录音并中止后续转写（未改动的已写入片段会撤回）；录音中再次按 **Alt+M** 或停止按钮仍是正常停止并转写。**语音修订模式默认关闭**（可在 **设置 → 通用 → 交互 → 语音修订模式** 手动开启）：开启后正常录音结束时手动修改本次转写，停顿约 1 秒就会把改动记成纠正词条；设置里可查看已学习条数或清空学习记录。升级到本版本会关闭旧的默认配置并清空此前自动学习词条，内置术语表不受影响。
+- **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。**v0.4.1 起还支持在输入框内长按 Space 说话**：按住达到 `spaceHoldMs`（v0.4.2 起默认 300 毫秒，可调 250–1500）开始录音，松开空格停止；短按 Space 仍正常输入一个空格，长按等待期间不插入空格，系统重复的 Space 被拦截，录制中失去窗口焦点会自动停止；只在主输入框聚焦时生效。**v0.4.3 起试用双击 Space 发送**：第一次松开到第二次松开的间隔在 200–600 毫秒之间、草稿非空且输入法不在组词时，双击直接发送当前消息；第一下仍写入一个空格，命中双击后不再写第二个空格。使用官方语音输入 Bundle 提供的 `remote.speech`；默认录到约 25 秒后，在连续至少 1.0 秒的自然停顿处切分并转写（最迟 35 秒强制收尾），结果插入当前光标位置（不再追加到末尾），不自动发送、不自动增强。录音中按 **Esc** 会取消当前录音并中止后续转写（未改动的已写入片段会撤回）；录音中再次按 **Alt+M** 或停止按钮仍是正常停止并转写。**语音修订模式默认关闭**（可在 **设置 → 通用 → 交互 → 语音修订模式** 手动开启）：开启后正常录音结束时手动修改本次转写，停顿约 1 秒就会把改动记成纠正词条；设置里可查看已学习条数或清空学习记录。升级到本版本会关闭旧的默认配置并清空此前自动学习词条，内置术语表不受影响。
 - **本地 Qwen3-ASR 0.6B（v0.3.0 起）**：Host 端通过官方 `speechToText.register()` 注册本地 provider `qwen3-asr-local`（显示名 `Qwen3-ASR 0.6B (INT8, CPU)`），使用官方语音 Bundle 自带的 `sherpa-onnx-node` 运行时。模型约 945 MB，需用仓库的 `scripts/install-qwen3-asr.ps1` 下载到 `C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25`，不随插件包分发。本机 CPU 短样本实测约 0.20–0.44 实时因子，约为 SenseVoiceSmall 的 1/6–1/12 速度；模型缺失或插件禁用时自动回退官方 SenseVoiceSmall。v0.4.0 把 Qwen3 解码预算设为 `maxTotalLen: 1024`、`maxNewTokens: 512`，避免暂停收尾后的长分片被截断；本机实测 32.9 秒样本完整识别约 12.8 秒（RTF≈0.39），49.35 秒样本约 28.5 秒（RTF≈0.58）。
   - **注意 DSH 0.3 的默认识别器变化**：官方语音输入 Bundle 的默认值从本地 SenseVoice 改为 `auto`；有 DeepSeek 账号或 API Key 时可能走云端并计费。本 README 的 `speech-to-text` 配置使用 `defaultProvider: auto` 和 `autoOrder: [qwen3-asr-local, sensevoice-local]`：优先本地 Qwen3-ASR，缺模型时回退本地 SenseVoiceSmall，不会把 `deepseek-asr` 放进自动顺序。旧版的 `defaultProvider: sensevoice-local` 也可继续使用，但不会用到 Qwen3。
   - **本地术语纠正**：每片转写结果进入输入框前，先用内置的通用高置信映射纠正误识别（如 `MCPA → MCP`、`MCC → MLCC`、`智人体 → 智能体`、`数据管系 → 数据管道`、`findall → find-all`）。不调用额外模型，不增加费用；有歧义的实验/实业/事业、主动/被动等不自动替换。个人补充词表保存在本机 `localStorage` 的 `dsh-voice-continuous:corrections:v1`，不随包公开。
@@ -24,7 +24,7 @@
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
 - **中键打开本地文件链接和交付卡片**：在输出内容里用鼠标中键点击本地 Markdown 文件链接、文件按钮，或交付文件卡片（图片、Word、Excel、PDF 等，副标题显示「在侧边栏预览」的卡片），会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。卡片右侧的原生打开/应用菜单保持原样。
-- **回复结束后的阅读位置**：当前会话的新回复结束后，如果回复较长且用户本轮的最后一条指令已经滚出视口上方，就把这条用户指令自动滚动到对话区顶部；短回复或用户主动上滑阅读时不抢位置。**跨会话切换时**，等新会话布局稳定后也会把最新回合的最后一条用户消息对齐到对话区顶部，即使 DSH 把该会话恢复在底部也这样处理；定位会在 DSH 阅读状态采样窗口内持续校正，用户一旦手动滚动或点击就停止校正。
+- **回复结束后的阅读位置**：当前会话的新回复结束后，如果回复较长且用户本轮的最后一条指令已经滚出视口上方，就把这条用户指令自动滚动到对话区顶部；短回复或用户主动上滑阅读时不抢位置。**跨会话切换时**，检测到新会话的消息行后立即把最新回合的最后一条用户消息对齐到对话区顶部，不再等待原先的稳定窗口；即使 DSH 稍后把该会话恢复在底部，定位保持也会继续校正到开头，用户一旦手动滚动或点击就停止校正。
 - **提示词增强后显示文本前端**：`dsh-quick-prompt` 成功增强长草稿后，自动把输入框的光标移到文本开头，并把输入框滚动到顶部，让增强结果显示文本前端；增强失败或点击「恢复原文」时保持当前光标和滚动位置。
 - **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。
 - **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
@@ -35,7 +35,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.9 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.0 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -44,7 +44,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.9；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.0；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -64,7 +64,7 @@ voice-autoenhance.toggle      Alt+M
 
 Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键。桥接层要求字母事件自身仍带真实的 `altKey`/`ctrlKey`（或同时带修饰键的 AltGraph 事件）；如果右 Alt 的 keyup 因远程控制、输入法切换或窗口切换丢失，下一次普通 M/S 的 keydown 会自动清除残留状态并按普通字母输入，不会误触发录音或侧边提问。
 
-语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认：目标 30 秒后等待至少 1.5 秒停顿再切、最迟 35 秒强制切、2 次重试、`spaceHoldMs: 300`、双击 Space 间隔 200–600 毫秒发送。旧版 30/20/700 和 500 毫秒长按配置会自动迁移，`minChunkSeconds` 不再使用。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
+语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认：目标 25 秒后等待至少 1.0 秒停顿再切、最迟 35 秒强制切、2 次重试、`spaceHoldMs: 300`、双击 Space 间隔 200–600 毫秒发送。旧版 30 秒目标 / 1.5 秒停顿 / 700 毫秒停顿和 500 毫秒长按配置会自动迁移，`minChunkSeconds` 不再使用。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
 
 ## 限制
 
@@ -105,7 +105,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-   - dsh-afuli-toolkit@0.3.9
+   - dsh-afuli-toolkit@0.4.0
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接和交付文件卡片用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
@@ -125,7 +125,7 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-先安装 toolkit 0.3.9 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
+先安装 toolkit 0.4.0 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1
