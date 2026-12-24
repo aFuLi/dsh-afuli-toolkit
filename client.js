@@ -1334,8 +1334,8 @@ window.__ModuleLoader__.load({
       let held = null;
       let heldTimer = null;
       let lastShortSpace = null;
-      const DOUBLE_SPACE_MIN_GAP_MS = 200;
-      const DOUBLE_SPACE_MAX_GAP_MS = 600;
+      const DOUBLE_SPACE_MIN_GAP_MS = 70;
+      const DOUBLE_SPACE_MAX_GAP_MS = 350;
 
       const clearHeldTimer = () => {
         if (heldTimer !== null) {
