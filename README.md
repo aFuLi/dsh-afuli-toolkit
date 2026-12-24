@@ -24,7 +24,7 @@
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
 - **中键打开本地文件链接和交付卡片**：在输出内容里用鼠标中键点击本地 Markdown 文件链接、文件按钮，或交付文件卡片（图片、Word、Excel、PDF 等，副标题显示「在侧边栏预览」的卡片），会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。卡片右侧的原生打开/应用菜单保持原样。
-- **阅读位置交还 DSH 原生记忆**：v0.4.5 起移除“回复结束后强制滚动到用户指令顶部”和“跨会话切换强制对齐到开头”。回复完成时保持当前阅读位置，不再自动跳到顶部；切换回已看过的会话时保留上一次阅读位置；有新回复时按 DSH 自身的跟随/停留逻辑处理。插件不再为实现滚动定位订阅会话/运行状态或运行定位定时器。
+- **回复结束后的阅读位置（v0.4.6 调整）**：当前会话回复完成且内容较长、用户本轮指令已滚出顶部时，仍然自动跳到这条用户指令的顶部；用户主动上滑阅读或短回复不抢位置。若会话在后台生成完成后才切回，会记住这次未读完成并跳转到该轮指令顶部一次。普通切回已看过的会话不强制跳顶部，由 DSH 原生阅读记忆保留上次位置。提示词增强成功后仍然跳回草稿开头并把光标放到文本前端。
 - **提示词增强后显示文本前端**：`dsh-quick-prompt` 成功增强长草稿后，自动把输入框的光标移到文本开头，并把输入框滚动到顶部，让增强结果显示文本前端；增强失败或点击「恢复原文」时保持当前光标和滚动位置。
 - **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。
 - **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
@@ -35,7 +35,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.5 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.6 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -44,7 +44,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.5；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.6；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -69,7 +69,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
 ## 限制
 
 - 语音识别默认使用本插件注册的本地 `qwen3-asr-local`（Qwen3-ASR 0.6B INT8，CPU），模型缺失或本插件被禁用时按 `autoOrder` 回退本地 `sensevoice-local`，不要选 `deepseek-asr`。Qwen3-ASR 明显更慢（本机 CPU 约 0.2–0.44 实时因子）且需要约 945 MB 磁盘；使用系统默认麦克风。若禁用 toolkit，官方 SenseVoice/麦克风 UI 自动恢复。长时间后台挂起等行为按页面可见性处理。
-- 快捷键通过点击已加载插件的按钮工作；Markdown 目录通过读取右侧栏预览 DOM 注入；增强后滚动依赖 `dsh-quick-prompt` 的 `data-busy` / `dsh-pb-revert`、输入框和 Lexical DOM 结构。若 `dsh-quick-ask`、`dsh-quick-prompt`、`dsh-quick-toc` 或 DSH 界面 DOM 改版，可能需要更新本插件。
+- 快捷键通过点击已加载插件的按钮工作；Markdown 目录通过读取右侧栏预览 DOM 注入；回复定位依赖 DSH 的 `turn-tail` / 用户消息 / 运行状态 DOM 和 `uiSession.sessionStatus`；增强后置顶依赖 `dsh-quick-prompt` 的 `data-busy` / `dsh-pb-revert`、输入框和 Lexical DOM 结构。若 `dsh-quick-ask`、`dsh-quick-prompt`、`dsh-quick-toc` 或 DSH 界面 DOM 改版，可能需要更新本插件。
 - Markdown 目录从已加载的内容生成；长文档继续加载后续分页时标题会逐步出现。文件导航器以覆盖模式打开时，目录列会随内容一起隐藏。
 - 官方语音输入的活动区 UI 会被本插件的活动区组件遮蔽；禁用本插件会恢复官方单次语音 UI。
 - 桌面端才会解绑并接管 `Ctrl+W`；Web 端不解绑 `page.close`。
@@ -105,7 +105,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-- dsh-afuli-toolkit@0.4.5
+- dsh-afuli-toolkit@0.4.6
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接和交付文件卡片用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
@@ -125,7 +125,7 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-先安装 toolkit 0.4.5 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
+先安装 toolkit 0.4.6 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1
@@ -282,8 +282,9 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 打开一个 Markdown 文件预览，确认左侧有目录列，点击目录标题能直接跳转；点右上角的收起按钮或按 Alt+T 可折叠成小箭头，再按 Alt+T 可展开，拖动目录右边缘可调宽度。
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
 - 在输出里用鼠标中键点一个本地文件链接，或点一个交付文件卡片（图片/Word/Excel/PDF 等，如 .png/.docx/.xlsx，副标题显示「在侧边栏预览」），确认用系统默认软件打开；普通左键仍应在侧边栏预览，交付卡片右侧的应用按钮/菜单仍可正常打开。
-- 让助手回复一个长回复，确认回复结束后本插件不会把页面强制跳到用户指令顶部，阅读位置保持不动或按 DSH 原生逻辑跟随。
-- 在一个会话中向上翻到某处后切换到另一个会话，再切回来，确认 DSH 能恢复你上一次的阅读位置；首次进入的新会话沿用 DSH 默认位置。
+- 让助手回复一个明显超过一屏的长回复，确认回复结束后自动跳到本轮用户指令顶部；如果主动上滑翻阅，回复结束时不应被拉回。
+- 在一个会话正在生成回复时切到别的会话，等它完成后切回：应自动跳到那一轮用户指令顶部。随后在该回复中看到一半再切走、切回（没有新的回复完成）：应保留你离开前的位置，不应又强制跳到顶部。
+- 在输入框放长草稿并触发增强，确认增强成功后输入框回到草稿开头、光标在文本前端。
 - 确认 profile 的 `ui-theme` 配置中 `fontSize: 16`（正文字号 16px）已生效。
 - 在输入框内短按 Space 确认正常输入一个空格；长按约 0.3 秒确认开始录音，松开空格后停止；再试双击 Space（两次松开的间隔 70–350 毫秒）发送非空草稿，过快或过慢都不应发送；快捷键只在主输入框生效。
 - 在输入框放一段较长草稿，按 Alt+E 或点击「增强」；增强成功后确认输入框显示文本前端、光标在开头。再测试增强失败（例如断网）或点击「恢复原文」时不会把光标/滚动位置改乱。
