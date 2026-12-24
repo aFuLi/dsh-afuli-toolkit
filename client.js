@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
     const CONFIG_KEY = 'dsh-voice-continuous:config';
     const CONFIG_DEFAULTS = {
       chunkSeconds: 30,
-      maxChunkSeconds: 45,
+      maxChunkSeconds: 35,
       silenceMs: 1500,
       silenceThreshold: 0.01,
       maxRetries: 2,
@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       revisionMode: false,
       spaceHoldMs: 300,
       spaceHoldVersion: 2,
+      chunkCapVersion: 2,
       segmentationVersion: 2,
     };
 
@@ -227,6 +228,13 @@ window.__ModuleLoader__.load({
               }
               config.maxChunkSeconds = Math.max(CONFIG_DEFAULTS.maxChunkSeconds, config.chunkSeconds);
               config.segmentationVersion = 2;
+            }
+            if (parsed.chunkCapVersion !== 2) {
+              if (parsed.maxChunkSeconds === undefined || parsed.maxChunkSeconds === 45) {
+                config.maxChunkSeconds = 35;
+              }
+              config.chunkCapVersion = 2;
+              migrated = true;
             }
           }
         }
@@ -1312,6 +1320,9 @@ window.__ModuleLoader__.load({
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
       let held = null;
       let heldTimer = null;
+      let lastShortSpace = null;
+      const DOUBLE_SPACE_MIN_GAP_MS = 200;
+      const DOUBLE_SPACE_MAX_GAP_MS = 600;
 
       const clearHeldTimer = () => {
         if (heldTimer !== null) {
@@ -1335,11 +1346,42 @@ window.__ModuleLoader__.load({
         held = null;
         clearHeldTimer();
         if (current.triggered) {
+          lastShortSpace = null;
           if (phase === 'recording') stopRecording();
           else if (phase === 'starting') spaceReleasePending = true;
           return;
         }
         if (!allowShortSpace) return;
+        const now = Date.now();
+        const previous = lastShortSpace;
+        if (
+          previous !== null
+          && previous.composer === current.composer
+          && current.composer.isConnected
+        ) {
+          const gap = now - previous.at;
+          // Trial design: double-tap sends only when the gap between the first
+          // release and second release is at least 200 ms and at most 600 ms.
+          if (gap >= DOUBLE_SPACE_MIN_GAP_MS && gap <= DOUBLE_SPACE_MAX_GAP_MS) {
+            lastShortSpace = null;
+            const phaseName = current.composer.getAttribute('data-phase');
+            const hasDraft = latestDraft.trim() !== ''
+              || String(current.composer.textContent || '').trim() !== '';
+            if (
+              hasDraft
+              && (phaseName === null || phaseName === 'plain')
+              && inputActions
+              && typeof inputActions.submit === 'function'
+            ) {
+              try {
+                inputActions.submit();
+                return;
+              } catch {
+                /* Fall through to one short space if submit refused. */
+              }
+            }
+          }
+        }
         let inserted = false;
         try {
           if (inputActions && typeof inputActions.insertText === 'function') {
@@ -1348,19 +1390,21 @@ window.__ModuleLoader__.load({
         } catch {
           inserted = false;
         }
-        if (inserted) return;
-        try {
-          const active = document.activeElement;
-          if (
-            active && typeof active.closest === 'function'
-            && active.closest('[data-composer-input]') !== null
-            && typeof document.execCommand === 'function'
-          ) {
-            document.execCommand('insertText', false, ' ');
+        if (!inserted) {
+          try {
+            const active = document.activeElement;
+            if (
+              active && typeof active.closest === 'function'
+              && active.closest('[data-composer-input]') !== null
+              && typeof document.execCommand === 'function'
+            ) {
+              document.execCommand('insertText', false, ' ');
+            }
+          } catch {
+            /* A stale insertion span is already reported by insertText returning false. */
           }
-        } catch {
-          /* A stale insertion span is already reported by insertText returning false. */
         }
+        lastShortSpace = { at: now, composer: current.composer };
       };
       const onKeyDown = (event) => {
         if (!composerForSpace(event) || held === null) return;
@@ -1376,7 +1420,8 @@ window.__ModuleLoader__.load({
           onKeyDown(event);
           return;
         }
-        if (!composerForSpace(event) || event.repeat) return;
+        const input = composerForSpace(event);
+        if (!input || event.repeat) return;
         if (phase !== 'idle') return;
         if (
           !inputActions
@@ -1388,12 +1433,13 @@ window.__ModuleLoader__.load({
         if (!span) return;
         event.preventDefault();
         if (typeof event.stopPropagation === 'function') event.stopPropagation();
-        held = { span, triggered: false };
+        held = { span, triggered: false, composer: input };
         heldTimer = window.setTimeout(() => {
           heldTimer = null;
           if (held === null) return;
           if (phase !== 'idle') return;
           held.triggered = true;
+          lastShortSpace = null;
           spaceReleasePending = false;
           void startRecording();
         }, config.spaceHoldMs);
@@ -1404,9 +1450,15 @@ window.__ModuleLoader__.load({
         if (typeof event.stopPropagation === 'function') event.stopPropagation();
         finishSpaceHold(true);
       };
-      const onBlur = () => finishSpaceHold(false);
+      const onBlur = () => {
+        lastShortSpace = null;
+        finishSpaceHold(false);
+      };
       const onVisibility = () => {
-        if (document.hidden) finishSpaceHold(false);
+        if (document.hidden) {
+          lastShortSpace = null;
+          finishSpaceHold(false);
+        }
       };
       window.addEventListener('keydown', onCaptureKeyDown, true);
       window.addEventListener('keyup', onKeyUp, true);
@@ -1415,6 +1467,7 @@ window.__ModuleLoader__.load({
       return () => {
         clearHeldTimer();
         held = null;
+        lastShortSpace = null;
         window.removeEventListener('keydown', onCaptureKeyDown, true);
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onBlur);

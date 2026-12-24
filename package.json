@@ -1,7 +1,7 @@
 {
   "name": "dsh-afuli-toolkit",
-  "version": "0.3.8",
-  "description": "Continuous speech input inserted at the cursor with a local Qwen3-ASR 0.6B provider, local glossary corrections, hold Space in the composer to talk, pause-targeted chunks near 30 seconds with a 45-second cap, Escape cancellation, and an opt-in revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T for the compact collapsible Markdown outline, middle-click external links, local file links, and deliverable file cards, a configurable completion sound, Ctrl+W side-page close, Ctrl+Alt+Shift+W close-all pages, keeps long replies anchored at the user's prompt including across session switches, shows long enhanced drafts from the top, and turns quote reply-by-default off.",
+  "version": "0.3.9",
+  "description": "Continuous speech input inserted at the cursor with a local Qwen3-ASR 0.6B provider, local glossary corrections, hold Space in the composer to talk, double-tap Space with a 200-600 ms gap to send the draft, pause-targeted chunks near 30 seconds with a 35-second hard cap, Escape cancellation, and an opt-in revision mode that learns corrections from manual transcript edits; Alt shortcuts including Alt+T for the compact collapsible Markdown outline, middle-click external links, local file links, and deliverable file cards, a configurable completion sound, Ctrl+W side-page close, Ctrl+Alt+Shift+W close-all pages, keeps long replies anchored at the user's prompt including across session switches, shows long enhanced drafts from the top, and turns quote reply-by-default off.",
   "license": "MIT",
   "author": "aFuLi",
   "type": "module",
