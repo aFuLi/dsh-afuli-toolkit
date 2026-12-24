@@ -2443,6 +2443,10 @@ window.__ModuleLoader__.load({
       const isFileButton = classNames.some((name) => (
         name === 'fileLink' || name.endsWith('_fileLink')
         || name === 'fileTargetLink' || name.endsWith('_fileTargetLink')
+        // Deliverable cards (images, Word, Excel, PDF, etc.) render a
+        // full-card preview button; middle-clicking the card should hand the
+        // original file to the OS default application.
+        || name === 'cardPreview' || name.endsWith('_cardPreview')
       ));
       if (!isFileButton) return null;
       const title = button.getAttribute('title');

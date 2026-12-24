@@ -23,7 +23,7 @@
 - **`Ctrl+Alt+Shift+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。旧版 `Ctrl+Alt+W` 会与微信的全局快捷键冲突，v0.3.2 起改为 `Ctrl+Alt+Shift+W`；升级后会自动替换旧绑定。
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
-- **中键打开本地文件链接**：在输出内容里用鼠标中键点击本地 Markdown 文件链接或文件按钮，会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。
+- **中键打开本地文件链接和交付卡片**：在输出内容里用鼠标中键点击本地 Markdown 文件链接、文件按钮，或交付文件卡片（图片、Word、Excel、PDF 等，副标题显示「在侧边栏预览」的卡片），会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。卡片右侧的原生打开/应用菜单保持原样。
 - **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。
 - **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
 
@@ -33,7 +33,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.2 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.3.3 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -42,7 +42,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.2；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.3.3；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -103,9 +103,9 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-   - dsh-afuli-toolkit@0.3.2
+   - dsh-afuli-toolkit@0.3.3
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
-   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
+   - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接和交付文件卡片用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
 
 安装这两个 GitHub 插件时，优先用插件管理器直接安装仓库/本地目录；如果插件管理器不支持 GitHub 地址，就克隆或下载后作为本地插件安装：
@@ -123,7 +123,7 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-先安装 toolkit 0.3.2 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
+先安装 toolkit 0.3.3 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1
@@ -276,7 +276,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 打开多个右侧栏标签和/或左侧栏全局页面，按 Ctrl+Alt+Shift+W，确认右侧栏全部内容标签关闭并收起、左侧栏全局页面也回到当前对话；Ctrl+W 的当前页关闭行为不受影响。
 - 打开一个 Markdown 文件预览，确认左侧有目录列，点击目录标题能直接跳转；点右上角的收起按钮或按 Alt+T 可折叠成小箭头，再按 Alt+T 可展开，拖动目录右边缘可调宽度。
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
-- 在输出里用鼠标中键点一个本地文件链接（如 .md/.pdf/.xlsx），确认用系统默认软件打开；普通左键仍应在侧边栏预览。
+- 在输出里用鼠标中键点一个本地文件链接，或点一个交付文件卡片（图片/Word/Excel/PDF 等，如 .png/.docx/.xlsx，副标题显示「在侧边栏预览」），确认用系统默认软件打开；普通左键仍应在侧边栏预览，交付卡片右侧的应用按钮/菜单仍可正常打开。
 - 打开「设置 → 通用 → 交互」，确认「对话完成提示音」有开启开关、音色选择、音量滑块和“试听”按钮；试听应有声音。完成一轮对话后应播放一次提示音；关闭开关后不应再响。
 - 确认语音识别服务为本地 Qwen3-ASR 0.6B（`providerId = qwen3-asr-local`、显示名 `Qwen3-ASR 0.6B (INT8, CPU)`）；配置为 `defaultProvider: auto`、`autoOrder: [qwen3-asr-local, sensevoice-local]`。如果模型缺失或插件被禁用，确认会回退到本地 SenseVoiceSmall，而不是 DeepSeek 云端。
 - 确认 Alt+M 可开始连续语音；先在输入框已有文字中间放好光标，确认转写结果插在光标处而不是追加到末尾；如果模型不存在，明确告诉我。
