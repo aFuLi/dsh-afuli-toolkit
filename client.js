@@ -2615,6 +2615,10 @@ window.__ModuleLoader__.load({
     };
     const WORKSPACE_VIEW_OPTION_LABELS = ['视图选项', 'View options', '表示', 'Agrupar por', 'Regrouper par', 'Gruppieren nach', 'Группировать по'];
     let lastGroupedWorkspaceView = 'workspace';
+    let workspaceViewGuardAt = 0;
+    let workspaceProjectGuardAt = 0;
+    let workspaceAllProjectsGuardAt = 0;
+    let workspaceAllProjectsBusy = false;
     try {
       const savedWorkspaceView = localStorage.getItem(WORKSPACE_LAST_GROUPED_KEY);
       if (savedWorkspaceView === 'workspace' || savedWorkspaceView === 'workspace-tree') {
@@ -2680,7 +2684,9 @@ window.__ModuleLoader__.load({
       return false;
     }
     async function toggleWorkspaceFlatView() {
-      if (!workspaceBrowserVisible()) return;
+      const now = Date.now();
+      if (!workspaceBrowserVisible() || now < workspaceViewGuardAt) return;
+      workspaceViewGuardAt = now + 350;
       const current = currentWorkspaceGroupBy();
       let target;
       if (current === 'flat') {
@@ -2718,7 +2724,9 @@ window.__ModuleLoader__.load({
       return selected ? owningProjectRowForSession(selected) : null;
     }
     function toggleCurrentWorkspaceProject() {
-      if (!workspaceBrowserVisible()) return;
+      const now = Date.now();
+      if (!workspaceBrowserVisible() || now < workspaceProjectGuardAt) return;
+      workspaceProjectGuardAt = now + 250;
       const row = currentWorkspaceProjectRow();
       if (!row) {
         toast('没有找到当前会话所在的项目');
@@ -2727,21 +2735,30 @@ window.__ModuleLoader__.load({
       row.click();
     }
     async function toggleAllWorkspaceProjects() {
-      if (!workspaceBrowserVisible()) return;
-      // In workspace-tree mode, expanding a parent reveals more project rows.
-      // Keep expanding newly visible collapsed rows until all are open. If all
-      // visible rows are open, collapse them inner-first so nested rows get their
-      // own state updated before an outer row removes them from the DOM.
-      for (let pass = 0; pass < 16; pass += 1) {
-        const rows = workspaceProjectRows();
-        if (rows.length === 0) return;
-        const collapsed = rows.filter((row) => row.getAttribute('aria-expanded') !== 'true');
-        if (collapsed.length === 0) {
-          for (const row of [...rows].reverse()) row.click();
+      if (!workspaceBrowserVisible() || workspaceAllProjectsBusy || Date.now() < workspaceAllProjectsGuardAt) return;
+      workspaceAllProjectsBusy = true;
+      try {
+        const initialRows = workspaceProjectRows();
+        if (initialRows.length === 0) return;
+        const initiallyCollapsed = initialRows.some((row) => row.getAttribute('aria-expanded') !== 'true');
+        if (!initiallyCollapsed) {
+          // All visible projects are open: collapse inner-first so nested rows
+          // persist their own collapsed state before an outer row removes them.
+          for (const row of [...initialRows].reverse()) row.click();
           return;
         }
-        for (const row of collapsed) row.click();
-        await new Promise((resolve) => window.setTimeout(resolve, 40));
+        // Expand mode: in workspace-tree mode expanding a parent reveals more
+        // project rows. Keep expanding only the still-collapsed visible rows
+        // until none remain, then stop (never run the collapse branch here).
+        for (let pass = 0; pass < 16; pass += 1) {
+          const collapsed = workspaceProjectRows().filter((row) => row.getAttribute('aria-expanded') !== 'true');
+          if (collapsed.length === 0) return;
+          for (const row of collapsed) row.click();
+          await new Promise((resolve) => window.setTimeout(resolve, 40));
+        }
+      } finally {
+        workspaceAllProjectsBusy = false;
+        workspaceAllProjectsGuardAt = Date.now() + 300;
       }
     }
 
