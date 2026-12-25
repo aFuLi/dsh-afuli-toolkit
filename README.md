@@ -19,7 +19,10 @@
   - `Alt+O`：打开/收起 `dsh-quick-toc` 的对话大纲
   - `Alt+T`：折叠/展开右侧 Markdown 预览目录（桌面端默认绑定；Web 端不设默认键）
   - `Alt+M`：开始/停止连续语音
-  - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。
+  - `Alt+V`：左侧工作区视图在“按工作区 / 按工作区树”和“单列表”之间切换（只在工作区浏览器可见时生效）
+  - `Alt+P`：展开/收起当前会话所在项目（若键盘焦点在项目行上则操作该行）
+  - `Alt+A`：全部项目展开/收起（单列表和按工作区、按工作区树都适用；树模式逐层展开）
+  - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。新增工作区快捷键的 Web 默认绑定为 `Ctrl+Alt+V/P/A`。
 - **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
 - **`Ctrl+Alt+Shift+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。旧版 `Ctrl+Alt+W` 会与微信的全局快捷键冲突，v0.3.2 起改为 `Ctrl+Alt+Shift+W`；升级后会自动替换旧绑定。
 - **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
@@ -36,7 +39,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.7 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.8 后，下载上面的 Qwen3-ASR 模型并按「安装与配置（完整指令）」合并 profile 配置；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `dsh-quick-prompt`、`dsh-quick-ask`、`dsh-quick-toc`：分别提供增强、侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -45,7 +48,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.7；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.8；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -56,6 +59,9 @@ quick-keys.enhance            Alt+E
 quick-keys.sidechat           Alt+S
 quick-keys.toc                Alt+O
 quick-keys.markdownToc        Alt+T
+quick-keys.workspaceView      Alt+V
+quick-keys.workspaceProject   Alt+P
+quick-keys.workspaceAllProjects Alt+A
 quick-keys.closeSidePage      Ctrl+W
 quick-keys.closeAllPages      Ctrl+Alt+Shift+W
 voice-autoenhance.toggle      Alt+M
@@ -63,9 +69,16 @@ voice-autoenhance.toggle      Alt+M
 
 `page.close` 的 Ctrl+W 会被本插件主动解绑，并在本机 `keybindings.json` 中保留；卸载插件后该解绑仍会保留，需要的话可在快捷键设置里手动恢复。
 
-Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键。桥接层要求字母事件自身仍带真实的 `altKey`/`ctrlKey`（或同时带修饰键的 AltGraph 事件）；如果右 Alt 的 keyup 因远程控制、输入法切换或窗口切换丢失，下一次普通 M/S 的 keydown 会自动清除残留状态并按普通字母输入，不会误触发录音或侧边提问。
+Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快捷键。桥接层要求字母事件自身仍带真实的 `altKey`/`ctrlKey`（或同时带修饰键的 AltGraph 事件）；如果右 Alt 的 keyup 因远程控制、输入法切换或窗口切换丢失，下一次普通 M/S 的 keydown 会自动清除残留状态并按普通字母输入，不会误触发录音或侧边提问。
 
 语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认：目标 25 秒后等待至少 1.0 秒停顿再切、最迟 35 秒强制切、2 次重试、`spaceHoldMs: 300`、双击 Space 间隔 70–350 毫秒发送。旧版 30 秒目标 / 1.5 秒停顿 / 700 毫秒停顿和 500 毫秒长按配置会自动迁移，`minChunkSeconds` 不再使用。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
+
+## 工作区视图快捷键
+
+- `Alt+V`：工作区分组视图 ↔ 单列表。工作区分组包含 DSH 的“按工作区”和“按工作区树”两种模式；切到单列表时记住当前分组模式，切回时恢复。
+- `Alt+P`：展开/收起当前项目。优先操作键盘焦点所在的项目行；否则根据当前选中的会话找到其所属项目行。
+- `Alt+A`：全部项目展开/收起。只要还有可见项目处于收起状态，就逐层展开（工作区树会继续展开新出现的子项目）；如果当前可见项目都已展开，则从内到外全部收起。单列表下这些快捷键不接管。
+- “按工作区”与“按工作区树”的区别：前者所有工作区是同级分组；后者按已注册工作区的目录路径，把子目录工作区嵌在最近的父目录工作区下。两种分组都只按工作区分组会话，不改变会话内容。
 
 ## 限制
 
@@ -106,7 +119,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M` 快捷键
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-- dsh-afuli-toolkit@0.4.7
+- dsh-afuli-toolkit@0.4.8
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：带本地术语纠正并在当前光标位置插入的连续语音（首选的本地 Qwen3-ASR 0.6B provider、录音中 Esc 取消、再次 Alt+M 正常停止转写、语音修订模式默认关闭，可在设置中开启以从手动修改转写学习纠正词条）、Alt+E/S/O/T/M 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、可折叠可拖宽的右侧栏 Markdown 预览目录、中键外部文字链接用系统默认浏览器打开、中键本地文件链接和交付文件卡片用系统默认软件打开、可配置的对话完成提示音；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet。
@@ -126,7 +139,7 @@ https://github.com/aFuLi/dsh-quick-ask-fixed/archive/refs/heads/main.zip
 
 二、语音模型
 
-先安装 toolkit 0.4.7 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
+先安装 toolkit 0.4.8 推荐的本地 Qwen3-ASR 0.6B INT8 模型。从仓库根目录运行（Windows PowerShell 5.1 或 PowerShell 7）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-qwen3-asr.ps1

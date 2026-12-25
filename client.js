@@ -2602,6 +2602,149 @@ window.__ModuleLoader__.load({
       return defaults;
     }
 
+    // ------------------------------------------------------------------
+    // 工作区视图快捷键：工作区 / 单列表切换、当前项目展开收起、全部项目展开收起。
+    // 通过点击 DSH 自己的视图选项与项目行完成，复用其持久化 store，不直接改内部状态。
+    // ------------------------------------------------------------------
+    const WORKSPACE_VIEW_STATE_KEY = 'dsh.workspace.view.v5';
+    const WORKSPACE_LAST_GROUPED_KEY = 'quick-keys.workspace.lastGroupedView';
+    const WORKSPACE_GROUP_LABELS = {
+      workspace: ['按工作区', 'WorkSpace', 'Workspace'],
+      'workspace-tree': ['按工作区树', 'Workspace Tree'],
+      flat: ['单列表', 'In one list'],
+    };
+    const WORKSPACE_VIEW_OPTION_LABELS = ['视图选项', 'View options', '表示', 'Agrupar por', 'Regrouper par', 'Gruppieren nach', 'Группировать по'];
+    let lastGroupedWorkspaceView = 'workspace';
+    try {
+      const savedWorkspaceView = localStorage.getItem(WORKSPACE_LAST_GROUPED_KEY);
+      if (savedWorkspaceView === 'workspace' || savedWorkspaceView === 'workspace-tree') {
+        lastGroupedWorkspaceView = savedWorkspaceView;
+      }
+    } catch { /* localStorage unavailable */ }
+
+    function workspaceVisibleElement(element) {
+      if (!(element instanceof Element) || !element.isConnected) return false;
+      try { return element.getClientRects().length > 0; } catch { return false; }
+    }
+    function workspaceBrowserHeader() {
+      const headers = document.querySelectorAll('[data-sidebar-workspace-header]');
+      for (const header of headers) if (workspaceVisibleElement(header)) return header;
+      return null;
+    }
+    function workspaceBrowserVisible() {
+      return workspaceBrowserHeader() !== null;
+    }
+    function workspaceProjectRows() {
+      return [...document.querySelectorAll('[role="treeitem"][data-row-key^="workspace:"]')]
+        .filter(workspaceVisibleElement);
+    }
+    function currentWorkspaceGroupBy() {
+      try {
+        const raw = localStorage.getItem(WORKSPACE_VIEW_STATE_KEY);
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.groupBy === 'workspace' || parsed.groupBy === 'workspace-tree' || parsed.groupBy === 'flat')) {
+            return parsed.groupBy;
+          }
+        }
+      } catch { /* fall through to DOM */ }
+      if (workspaceProjectRows().length > 0) return 'workspace';
+      if ([...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')].some(workspaceVisibleElement)) return 'flat';
+      return null;
+    }
+    function workspaceViewOptionsButton(header) {
+      const buttons = [...header.querySelectorAll('button')].filter(workspaceVisibleElement);
+      const labelled = buttons.find((button) => {
+        const label = (button.getAttribute('aria-label') || '').trim();
+        return WORKSPACE_VIEW_OPTION_LABELS.includes(label);
+      });
+      if (labelled) return labelled;
+      return buttons.find((button) => button.getAttribute('aria-haspopup') === 'menu') || null;
+    }
+    async function selectWorkspaceGroupOption(mode) {
+      const header = workspaceBrowserHeader();
+      if (!header) return false;
+      const anchor = workspaceViewOptionsButton(header);
+      if (!anchor) return false;
+      anchor.click();
+      const labels = WORKSPACE_GROUP_LABELS[mode] || [];
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 0 : 25));
+        const items = [...document.querySelectorAll('button[role="menuitem"]')].filter(workspaceVisibleElement);
+        const item = items.find((button) => labels.includes((button.textContent || '').trim()));
+        if (item) {
+          item.click();
+          return true;
+        }
+      }
+      return false;
+    }
+    async function toggleWorkspaceFlatView() {
+      if (!workspaceBrowserVisible()) return;
+      const current = currentWorkspaceGroupBy();
+      let target;
+      if (current === 'flat') {
+        target = lastGroupedWorkspaceView;
+      } else {
+        if (current === 'workspace' || current === 'workspace-tree') {
+          lastGroupedWorkspaceView = current;
+          try { localStorage.setItem(WORKSPACE_LAST_GROUPED_KEY, lastGroupedWorkspaceView); } catch { /* ignore */ }
+        }
+        target = 'flat';
+      }
+      const changed = await selectWorkspaceGroupOption(target);
+      if (!changed) toast('切换工作区/单列表视图失败：找不到视图选项');
+    }
+    function owningProjectRowForSession(sessionRow) {
+      let container = sessionRow.parentElement;
+      while (container !== null) {
+        for (const child of container.children) {
+          if (child instanceof Element && child.matches('[role="treeitem"][data-row-key^="workspace:"]') && workspaceVisibleElement(child)) {
+            return child;
+          }
+        }
+        container = container.parentElement;
+      }
+      return null;
+    }
+    function currentWorkspaceProjectRow() {
+      const active = document.activeElement;
+      if (active && typeof active.closest === 'function') {
+        const focused = active.closest('[role="treeitem"][data-row-key^="workspace:"]');
+        if (workspaceVisibleElement(focused)) return focused;
+      }
+      const selected = [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"][aria-selected="true"]')]
+        .find(workspaceVisibleElement);
+      return selected ? owningProjectRowForSession(selected) : null;
+    }
+    function toggleCurrentWorkspaceProject() {
+      if (!workspaceBrowserVisible()) return;
+      const row = currentWorkspaceProjectRow();
+      if (!row) {
+        toast('没有找到当前会话所在的项目');
+        return;
+      }
+      row.click();
+    }
+    async function toggleAllWorkspaceProjects() {
+      if (!workspaceBrowserVisible()) return;
+      // In workspace-tree mode, expanding a parent reveals more project rows.
+      // Keep expanding newly visible collapsed rows until all are open. If all
+      // visible rows are open, collapse them inner-first so nested rows get their
+      // own state updated before an outer row removes them from the DOM.
+      for (let pass = 0; pass < 16; pass += 1) {
+        const rows = workspaceProjectRows();
+        if (rows.length === 0) return;
+        const collapsed = rows.filter((row) => row.getAttribute('aria-expanded') !== 'true');
+        if (collapsed.length === 0) {
+          for (const row of [...rows].reverse()) row.click();
+          return;
+        }
+        for (const row of collapsed) row.click();
+        await new Promise((resolve) => window.setTimeout(resolve, 40));
+      }
+    }
+
     function registerShortcuts(ctx) {
       const shortcuts = typeof ctx.get === 'function' ? ctx.get('shortcuts') : undefined;
       if (shortcuts === undefined || shortcuts === null || typeof shortcuts.register !== 'function') {
@@ -2640,6 +2783,30 @@ window.__ModuleLoader__.load({
           code: 'KeyT',
           run: toggleMarkdownToc,
         },
+        {
+          id: 'quick-keys.workspaceView',
+          label: '工作区视图：工作区 / 单列表切换',
+          aliases: ['quick-keys', 'workspace view', 'flat list'],
+          code: 'KeyV',
+          run: toggleWorkspaceFlatView,
+          available: workspaceBrowserVisible,
+        },
+        {
+          id: 'quick-keys.workspaceProject',
+          label: '工作区视图：当前项目展开 / 收起',
+          aliases: ['quick-keys', 'workspace project', 'toggle project'],
+          code: 'KeyP',
+          run: toggleCurrentWorkspaceProject,
+          available: workspaceBrowserVisible,
+        },
+        {
+          id: 'quick-keys.workspaceAllProjects',
+          label: '工作区视图：全部项目展开 / 收起',
+          aliases: ['quick-keys', 'workspace projects', 'expand collapse all projects'],
+          code: 'KeyA',
+          run: toggleAllWorkspaceProjects,
+          available: workspaceBrowserVisible,
+        },
       ];
       const disposers = [];
       for (const definition of definitions) {
@@ -2651,10 +2818,12 @@ window.__ModuleLoader__.load({
             defaults: shortcutDefaults(definition.code, definition.webCode),
             regions: ['page', 'editable'],
             modals: [],
-            resolve: () => ({
-              status: 'handled',
-              run: definition.run,
-            }),
+            resolve: () => definition.available !== undefined && !definition.available()
+              ? { status: 'pass' }
+              : {
+                status: 'handled',
+                run: definition.run,
+              },
           }));
         } catch (error) {
           console.warn('[dsh-quick-keys] shortcut registration failed:', definition.id, error);
