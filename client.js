@@ -2995,6 +2995,274 @@ window.__ModuleLoader__.load({
     }
 
     // ------------------------------------------------------------------
+    // 回复图片增强查看：点击回复里的图片按钮打开本地查看层，支持滚轮/按钮缩放、拖动平移和上下切换。
+    // 不修改 DSH 自带图片组件，只在捕获阶段拦截左键点击。
+    // ------------------------------------------------------------------
+    function setupImageViewer() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      let overlay = null;
+      let stage = null;
+      let picture = null;
+      let zoomText = null;
+      let previousButton = null;
+      let nextButton = null;
+      let images = [];
+      let currentIndex = 0;
+      let scale = 1;
+      let panX = 0;
+      let panY = 0;
+      let dragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragOriginX = 0;
+      let dragOriginY = 0;
+      let opener = null;
+
+      const MIN_SCALE = 0.25;
+      const MAX_SCALE = 8;
+      const ZOOM_STEP = 1.25;
+
+      const updateTransform = () => {
+        if (!picture) return;
+        picture.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+        if (zoomText) zoomText.textContent = `${Math.round(scale * 100)}%`;
+      };
+      const clampPan = () => {
+        if (!picture || !stage) return;
+        const maxX = Math.max(0, (picture.offsetWidth * scale - stage.clientWidth) / 2 + 48);
+        const maxY = Math.max(0, (picture.offsetHeight * scale - stage.clientHeight) / 2 + 48);
+        panX = Math.max(-maxX, Math.min(maxX, panX));
+        panY = Math.max(-maxY, Math.min(maxY, panY));
+      };
+      const setScale = (next) => {
+        scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, next));
+        clampPan();
+        updateTransform();
+      };
+      const setPicture = (index) => {
+        if (images.length === 0) return;
+        currentIndex = (index + images.length) % images.length;
+        const item = images[currentIndex];
+        scale = 1;
+        panX = 0;
+        panY = 0;
+        if (picture) {
+          picture.src = item.src;
+          picture.alt = item.alt || '';
+          picture.style.transform = '';
+        }
+        if (zoomText) zoomText.textContent = '100%';
+        if (previousButton) {
+          previousButton.disabled = images.length < 2;
+          previousButton.style.opacity = images.length < 2 ? '0.35' : '1';
+        }
+        if (nextButton) {
+          nextButton.disabled = images.length < 2;
+          nextButton.style.opacity = images.length < 2 ? '0.35' : '1';
+        }
+      };
+      const zoomBy = (factor) => setScale(scale * factor);
+      const resetZoom = () => {
+        panX = 0;
+        panY = 0;
+        setScale(1);
+      };
+      const makeButton = (text, title, onClick) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = text;
+        button.title = title;
+        button.style.cssText = [
+          'min-width:36px', 'height:36px', 'padding:0 12px', 'border:1px solid rgba(255,255,255,.16)',
+          'border-radius:8px', 'background:rgba(38,39,45,.92)', 'color:#f5f5f5', 'font:600 15px/1 system-ui,sans-serif',
+          'cursor:pointer', 'display:inline-flex', 'align-items:center', 'justify-content:center', 'gap:4px',
+        ].join(';');
+        button.addEventListener('click', (event) => { event.stopPropagation(); onClick(); });
+        return button;
+      };
+      const closeViewer = () => {
+        if (!overlay) return;
+        window.removeEventListener('keydown', onViewerKey, true);
+        window.removeEventListener('mousemove', onViewerMouseMove, true);
+        window.removeEventListener('mouseup', onViewerMouseUp, true);
+        overlay.remove();
+        overlay = null;
+        stage = null;
+        picture = null;
+        zoomText = null;
+        previousButton = null;
+        nextButton = null;
+        images = [];
+        dragging = false;
+        try { if (opener && opener.isConnected) opener.focus(); } catch { /* ignore */ }
+        opener = null;
+      };
+      function onViewerKey(event) {
+        if (!overlay) return;
+        const key = event.key;
+        let handled = true;
+        if (key === 'Escape') closeViewer();
+        else if (key === '+' || key === '=') zoomBy(ZOOM_STEP);
+        else if (key === '-' || key === '_') zoomBy(1 / ZOOM_STEP);
+        else if (key === '0') resetZoom();
+        else if (key === 'ArrowUp' || key === 'ArrowLeft') setPicture(currentIndex - 1);
+        else if (key === 'ArrowDown' || key === 'ArrowRight') setPicture(currentIndex + 1);
+        else handled = false;
+        if (handled) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+      function onViewerWheel(event) {
+        if (!overlay) return;
+        event.preventDefault();
+        event.stopPropagation();
+        zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15);
+      }
+      function onViewerMouseMove(event) {
+        if (!dragging || !picture) return;
+        panX = dragOriginX + (event.clientX - dragStartX);
+        panY = dragOriginY + (event.clientY - dragStartY);
+        clampPan();
+        updateTransform();
+      }
+      function onViewerMouseUp() {
+        if (!dragging) return;
+        dragging = false;
+        if (picture) picture.style.cursor = 'grab';
+      }
+      const openViewer = (clickedImage, scroller) => {
+        closeViewer();
+        const seen = new Set();
+        images = [];
+        for (const image of scroller.querySelectorAll('img')) {
+          const src = image.currentSrc || image.src;
+          if (!src || seen.has(src)) continue;
+          const alt = image.getAttribute('alt') || '';
+          if (/^\s*(icon|avatar|logo)\b/i.test(alt)) continue;
+          seen.add(src);
+          images.push({ src, alt });
+        }
+        const clickedSrc = clickedImage.currentSrc || clickedImage.src;
+        let startIndex = images.findIndex((item) => item.src === clickedSrc);
+        if (startIndex < 0) {
+          images.unshift({ src: clickedSrc, alt: clickedImage.getAttribute('alt') || '' });
+          startIndex = 0;
+        }
+        opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+        overlay = document.createElement('div');
+        overlay.dataset.dshImageViewer = '1';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', '图片查看器');
+        overlay.tabIndex = -1;
+        overlay.style.cssText = [
+          'position:fixed', 'inset:0', 'z-index:100000', 'background:rgba(8,9,12,.88)',
+          'backdrop-filter:blur(4px)', 'outline:none', 'user-select:none',
+        ].join(';');
+
+        stage = document.createElement('div');
+        stage.style.cssText = [
+          'position:absolute', 'inset:0', 'box-sizing:border-box', 'padding:66px 72px 58px',
+          'display:flex', 'align-items:center', 'justify-content:center', 'overflow:hidden', 'cursor:zoom-out',
+        ].join(';');
+        stage.addEventListener('click', (event) => { if (event.target === stage) closeViewer(); });
+
+        picture = document.createElement('img');
+        picture.alt = '';
+        picture.draggable = false;
+        picture.style.cssText = [
+          'position:relative', 'max-width:100%', 'max-height:100%', 'width:auto', 'height:auto',
+          'object-fit:contain', 'border-radius:8px', 'background:#111', 'cursor:grab',
+          'box-shadow:0 12px 48px rgba(0,0,0,.55)', 'transform-origin:center center',
+          'transition:transform .06s linear', 'user-select:none', '-webkit-user-drag:none',
+        ].join(';');
+        picture.addEventListener('mousedown', (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          dragging = true;
+          dragStartX = event.clientX;
+          dragStartY = event.clientY;
+          dragOriginX = panX;
+          dragOriginY = panY;
+          picture.style.cursor = 'grabbing';
+        });
+        picture.addEventListener('dblclick', (event) => {
+          event.preventDefault();
+          if (scale > 1.01) resetZoom();
+          else setScale(2);
+        });
+        stage.appendChild(picture);
+        overlay.appendChild(stage);
+
+        const toolbar = document.createElement('div');
+        toolbar.style.cssText = [
+          'position:absolute', 'top:16px', 'left:50%', 'transform:translateX(-50%)', 'z-index:2',
+          'display:flex', 'align-items:center', 'gap:8px', 'padding:6px 10px', 'border-radius:12px',
+          'background:rgba(24,25,30,.82)', 'border:1px solid rgba(255,255,255,.12)',
+        ].join(';');
+        previousButton = makeButton('↑ 上一张', '上一张（↑ / ←）', () => setPicture(currentIndex - 1));
+        nextButton = makeButton('↓ 下一张', '下一张（↓ / →）', () => setPicture(currentIndex + 1));
+        const zoomOut = makeButton('−', '缩小（-）', () => zoomBy(1 / ZOOM_STEP));
+        zoomText = document.createElement('span');
+        zoomText.textContent = '100%';
+        zoomText.style.cssText = 'min-width:52px;text-align:center;color:#eee;font:13px/1 system-ui,sans-serif;';
+        const zoomIn = makeButton('+', '放大（+）', () => zoomBy(ZOOM_STEP));
+        const fitButton = makeButton('适应窗口', '恢复适应窗口（0）', resetZoom);
+        toolbar.append(previousButton, nextButton, zoomOut, zoomText, zoomIn, fitButton);
+        overlay.appendChild(toolbar);
+
+        const closeButton = makeButton('×', '关闭（Esc）', closeViewer);
+        closeButton.style.cssText += ';position:absolute;top:16px;right:18px;z-index:2;width:38px;height:38px;padding:0;font-size:22px;border-radius:999px;';
+        overlay.appendChild(closeButton);
+
+        const hint = document.createElement('div');
+        hint.textContent = '滚轮缩放 · 拖动平移 · 双击切换 100%/200% · ↑↓ / ←→ 切换图片 · Esc 关闭';
+        hint.style.cssText = [
+          'position:absolute', 'left:50%', 'bottom:14px', 'transform:translateX(-50%)', 'z-index:2',
+          'max-width:calc(100vw - 32px)', 'padding:6px 12px', 'border-radius:999px',
+          'background:rgba(24,25,30,.72)', 'color:rgba(255,255,255,.72)',
+          'font:12px/1.4 system-ui,sans-serif', 'white-space:nowrap', 'overflow:hidden', 'text-overflow:ellipsis', 'pointer-events:none',
+        ].join(';');
+        overlay.appendChild(hint);
+
+        document.body.appendChild(overlay);
+        overlay.addEventListener('wheel', onViewerWheel, { passive: false });
+        window.addEventListener('keydown', onViewerKey, true);
+        window.addEventListener('mousemove', onViewerMouseMove, true);
+        window.addEventListener('mouseup', onViewerMouseUp, true);
+        setPicture(startIndex);
+        clampPan();
+        updateTransform();
+        try { overlay.focus({ preventScroll: true }); } catch { /* ignore */ }
+      };
+
+      const onReplyImageClick = (event) => {
+        if (event.button !== 0 || event.defaultPrevented) return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const scroller = target.closest('[data-conversation-scroll]');
+        if (!scroller) return;
+        const button = target.closest('button');
+        if (!button || !scroller.contains(button)) return;
+        const image = button.querySelector('img');
+        if (!image) return;
+        const src = image.currentSrc || image.src;
+        if (!src) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        openViewer(image, scroller);
+      };
+
+      window.addEventListener('click', onReplyImageClick, true);
+      return () => {
+        window.removeEventListener('click', onReplyImageClick, true);
+        closeViewer();
+      };
+    }
+    // ------------------------------------------------------------------
     // 回复落点：当前会话回复完成后从本轮指令开始显示；后台完成的未读回复在切回时同样跳到指令顶部。
     // 普通跨会话切换不接管位置，由 DSH 原生阅读记忆保留上次位置。
     // ------------------------------------------------------------------
@@ -3623,6 +3891,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => setupCloseShortcut(ctx), 'quick-keys: ctrl-w close');
       ctx.effect(() => setupCloseAllShortcut(ctx), 'quick-keys: ctrl-alt-w close all');
   ctx.effect(() => setupReplyReadingPosition(ctx), 'quick-keys: reply reading position');
+  ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
       ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
       ctx.effect(() => setupMiddleClickFileLinks(ctx), 'quick-keys: middle-click file links');
