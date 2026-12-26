@@ -3131,11 +3131,22 @@ window.__ModuleLoader__.load({
         dragging = false;
         if (picture) picture.style.cursor = 'grab';
       }
+      const isReplyImageButton = (button, image) => {
+        if (!button || !image || image.parentElement !== button) return false;
+        // File-card action icons and other tool widgets can also contain <img>;
+        // only DSH's message-image buttons (data-variant) or Markdown image buttons
+        // (empty text, labelled button, direct img child) belong in the gallery.
+        if (button.closest('[data-presented-file], [data-presented-files-row], [data-changed-files], [data-tool]')) return false;
+        const variant = button.getAttribute('data-variant');
+        if (variant !== null) return variant === 'single' || variant === 'tile';
+        return button.hasAttribute('aria-label') && (button.textContent || '').trim() === '';
+      };
       const openViewer = (clickedImage, scroller) => {
         closeViewer();
         const seen = new Set();
         images = [];
         for (const image of scroller.querySelectorAll('img')) {
+          if (!isReplyImageButton(image.closest('button'), image)) continue;
           const src = image.currentSrc || image.src;
           if (!src || seen.has(src)) continue;
           const alt = image.getAttribute('alt') || '';
@@ -3247,7 +3258,7 @@ window.__ModuleLoader__.load({
         const button = target.closest('button');
         if (!button || !scroller.contains(button)) return;
         const image = button.querySelector('img');
-        if (!image) return;
+        if (!image || !isReplyImageButton(button, image)) return;
         const src = image.currentSrc || image.src;
         if (!src) return;
         event.preventDefault();
