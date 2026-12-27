@@ -3311,6 +3311,18 @@ window.__ModuleLoader__.load({
       let holdTimer = null;
       let pumpTimer = null;
       let streamWatch = null;
+      let lastSettledPromptKey = null;
+      const promptRowIds = new WeakMap();
+      let promptRowSequence = 0;
+      const promptRowKey = (row) => {
+        if (!row) return null;
+        let id = promptRowIds.get(row);
+        if (id === undefined) {
+          id = ++promptRowSequence;
+          promptRowIds.set(row, id);
+        }
+        return `${row.getAttribute('data-chat-turn') || ''}#${id}`;
+      };
       // Sessions whose reply finished while they were not the active visible session.
       // The entry is consumed once the user returns and lands at that turn's prompt.
       const unseenCompletions = new Set();
@@ -3423,6 +3435,12 @@ window.__ModuleLoader__.load({
         // new user-message row is committed, and the old row may still be connected.
         const row = lastUserRow(scroller);
         if (!row) return;
+        if (watch.waitingForNewPrompt) {
+          // The running status can arrive before React commits the new user
+          // message. Never lock onto the previous turn's prompt in that window.
+          if (promptRowKey(row) === watch.baselinePromptKey) return;
+          watch.waitingForNewPrompt = false;
+        }
         watch.userRow = row;
         const scrollerRect = scroller.getBoundingClientRect();
         const rowRect = row.getBoundingClientRect();
@@ -3455,6 +3473,7 @@ window.__ModuleLoader__.load({
         detachStreamWatch();
         const watch = {
           sessionId, state: 'watching', scroller: null, userRow: null,
+          baselinePromptKey: lastSettledPromptKey, waitingForNewPrompt: true,
           observer: null, frame: null, retryTimer: null, onScroll: null, onResize: null,
         };
         streamWatch = watch;
@@ -3500,8 +3519,9 @@ window.__ModuleLoader__.load({
         if (!watch || watch.sessionId !== sessionId) return false;
         const scroller = watch.scroller;
         const row = scroller ? lastUserRow(scroller) : watch.userRow;
-        let holdAfterFinish = watch.state === 'locked';
-        if (!holdAfterFinish && watch.state === 'watching' && scroller && row) {
+        if (row) lastSettledPromptKey = promptRowKey(row);
+        let holdAfterFinish = watch.state === 'locked' && !watch.waitingForNewPrompt;
+        if (!holdAfterFinish && watch.state === 'watching' && !watch.waitingForNewPrompt && scroller && row) {
           const scrollerRect = scroller.getBoundingClientRect();
           const rowRect = row.getBoundingClientRect();
           if (nearConversationBottom(scroller) && rowRect.top < scrollerRect.top - 1) holdAfterFinish = true;
@@ -3570,10 +3590,12 @@ window.__ModuleLoader__.load({
           lastSeenTail = latestTail(scroller);
           baselineReady = hadPrevious;
           detachStreamWatch();
+          lastSettledPromptKey = promptRowKey(lastUserRow(scroller));
           if (statusSaysRunning(sid)) {
             // Returning while output is still running: follow the same streaming
             // rule and anchor the prompt once it reaches the viewport top.
             unseenCompletions.delete(sid);
+            lastSettledPromptKey = null;
             startStreamWatch(sid);
           } else if (unseenCompletions.has(sid)) {
             schedulePending('session', sid, true);
@@ -3682,7 +3704,15 @@ window.__ModuleLoader__.load({
         fallbackTimer = window.setInterval(tick, FALLBACK_POLL_MS);
       }
       tick();
-      if (statusReadable && lastSession !== null && statusSaysRunning(lastSession)) startStreamWatch(lastSession);
+      if (statusReadable && lastSession !== null && statusSaysRunning(lastSession)) {
+        lastSettledPromptKey = null;
+        startStreamWatch(lastSession);
+      } else if (lastSettledPromptKey === null) {
+        // Remember the prompt from the already-rendered previous turn so the
+        // next running event waits for its own new prompt row before locking.
+        const initialScroller = document.querySelector('[data-conversation-scroll]');
+        lastSettledPromptKey = promptRowKey(initialScroller ? lastUserRow(initialScroller) : null);
+      }
       const cancelOnGesture = () => {
         cancelHold();
         cancelStreamForUser();
