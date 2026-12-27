@@ -3583,10 +3583,9 @@ window.__ModuleLoader__.load({
         return scroller;
       };
 
+      const ENHANCE_BUTTON_SELECTOR = '[data-dsh-plugin="quick-prompt"][data-dsh-part="enhance"]';
       const tick = () => {
-        for (const button of document.querySelectorAll(
-          '[data-dsh-plugin="quick-prompt"][data-dsh-part="enhance"][data-busy]',
-        )) {
+        for (const button of document.querySelectorAll(ENHANCE_BUTTON_SELECTOR)) {
           const busy = button.getAttribute('data-busy') === '1';
           const previous = states.get(button);
           if (previous && previous.busy && !busy) {
@@ -3607,9 +3606,39 @@ window.__ModuleLoader__.load({
           states.set(button, { busy });
         }
       };
-      const timer = window.setInterval(tick, 100);
+      // Event-driven: react only when a quick-prompt Enhance button is added or
+      // its data-busy attribute changes. No idle polling timer is kept.
+      const containsEnhanceButton = (node) => node instanceof Element
+        && (node.matches(ENHANCE_BUTTON_SELECTOR) || node.querySelector(ENHANCE_BUTTON_SELECTOR) !== null || node.closest(ENHANCE_BUTTON_SELECTOR) !== null);
+      tick();
+      if (typeof MutationObserver !== 'function') {
+        return () => { if (frame !== null) window.cancelAnimationFrame(frame); };
+      }
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === 'attributes') {
+            if (record.target instanceof Element && record.target.matches(ENHANCE_BUTTON_SELECTOR)) {
+              tick();
+              return;
+            }
+            continue;
+          }
+          for (const node of record.addedNodes) {
+            if (containsEnhanceButton(node)) {
+              tick();
+              return;
+            }
+          }
+        }
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-busy'],
+      });
       return () => {
-        window.clearInterval(timer);
+        observer.disconnect();
         if (frame !== null) window.cancelAnimationFrame(frame);
       };
     }
