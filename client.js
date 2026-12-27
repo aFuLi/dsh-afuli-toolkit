@@ -1873,9 +1873,21 @@ window.__ModuleLoader__.load({
     }
 
     function runQuickPrompt() {
+      // Community replacement first: @y1x1n/dsh-prompt-optimizer adds a
+      // context-aware Optimize button and result dock. Fall back to the
+      // original dsh-quick-prompt one-click button when it is not installed.
+      const optimizer = document.querySelector('button.dsh-po-opt');
+      if (optimizer !== null) {
+        if (optimizer.disabled) {
+          toast(optimizer.title || '提示词优化暂不可用');
+          return;
+        }
+        optimizer.click();
+        return;
+      }
       const button = document.querySelector('button[data-dsh-part="enhance"]');
       if (button === null) {
-        toast('找不到「增强」按钮（dsh-quick-prompt 未加载？）');
+        toast('找不到「增强」或「优化」按钮（Quick Prompt / Prompt Optimizer 未加载？）');
         return;
       }
       if (button.disabled) {
@@ -3298,6 +3310,7 @@ window.__ModuleLoader__.load({
       let holdToken = 0;
       let holdTimer = null;
       let pumpTimer = null;
+      let streamWatch = null;
       // Sessions whose reply finished while they were not the active visible session.
       // The entry is consumed once the user returns and lands at that turn's prompt.
       const unseenCompletions = new Set();
@@ -3375,6 +3388,134 @@ window.__ModuleLoader__.load({
         apply();
       };
 
+
+      // During an active reply, follow normally until the current user prompt
+      // would be pushed above the viewport. Then anchor that prompt at the top
+      // and keep it there until generation ends. Fully event-driven: status
+      // events start/finish the watch, DOM growth/resizes/scrolls schedule a
+      // single rAF geometry pass, and a user gesture cancels the lock.
+      const nearConversationBottom = (scroller) => {
+        const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        return floor - scroller.scrollTop <= 24;
+      };
+      const stopStreamObservers = (watch) => {
+        if (!watch) return;
+        if (watch.observer) watch.observer.disconnect();
+        if (watch.scroller && watch.onScroll) watch.scroller.removeEventListener('scroll', watch.onScroll);
+        window.removeEventListener('resize', watch.onResize || (() => {}));
+        if (watch.frame !== null) window.cancelAnimationFrame(watch.frame);
+        if (watch.retryTimer !== null) window.clearTimeout(watch.retryTimer);
+        watch.observer = null;
+        watch.frame = null;
+        watch.retryTimer = null;
+      };
+      const detachStreamWatch = () => {
+        if (streamWatch === null) return;
+        stopStreamObservers(streamWatch);
+        streamWatch = null;
+      };
+      const applyStreamGeometry = (watch) => {
+        if (!watch || streamWatch !== watch) return;
+        if (watch.state !== 'watching' && watch.state !== 'locked') return;
+        const scroller = watch.scroller;
+        if (!scroller || !scroller.isConnected) return;
+        // Always re-resolve: the running status can arrive just before the
+        // new user-message row is committed, and the old row may still be connected.
+        const row = lastUserRow(scroller);
+        if (!row) return;
+        watch.userRow = row;
+        const scrollerRect = scroller.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        const delta = rowRect.top - scrollerRect.top;
+        if (watch.state === 'watching') {
+          // Only lock when native follow is at the latest content and this
+          // prompt has reached the top (reply now exceeds the remaining view).
+          if (nearConversationBottom(scroller) && delta <= 1) {
+            scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+            watch.state = 'locked';
+          }
+        } else if (Math.abs(delta) > 0.5) {
+          // DSH's follow-tail sampling or a late reflow may move scrollTop;
+          // put the user's prompt back at the top immediately.
+          scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+        }
+      };
+      const scheduleStreamCheck = (watch) => {
+        if (!watch || streamWatch !== watch || watch.frame !== null) return;
+        watch.frame = window.requestAnimationFrame(() => {
+          watch.frame = null;
+          if (streamWatch !== watch) return;
+          applyStreamGeometry(watch);
+        });
+      };
+      function startStreamWatch(sessionId) {
+        if (sessionId === null || sessionId === undefined) return;
+        if (streamWatch !== null && streamWatch.sessionId === sessionId
+          && streamWatch.state !== 'cancelled' && streamWatch.state !== 'paused') return;
+        detachStreamWatch();
+        const watch = {
+          sessionId, state: 'watching', scroller: null, userRow: null,
+          observer: null, frame: null, retryTimer: null, onScroll: null, onResize: null,
+        };
+        streamWatch = watch;
+        const attach = () => {
+          watch.retryTimer = null;
+          if (streamWatch !== watch) return;
+          if (!(statusSaysRunning(sessionId) || isRunning())) return;
+          const scroller = document.querySelector('[data-conversation-scroll]');
+          if (!scroller) {
+            watch.retryTimer = window.setTimeout(attach, 60);
+            return;
+          }
+          watch.scroller = scroller;
+          watch.userRow = lastUserRow(scroller);
+          // If the reader is already up in older history, do not take over.
+          if (!watch.userRow || !nearConversationBottom(scroller)) {
+            watch.state = 'paused';
+            return;
+          }
+          watch.onScroll = () => {
+            if (streamWatch !== watch) return;
+            if (watch.state === 'locked') applyStreamGeometry(watch);
+            else scheduleStreamCheck(watch);
+          };
+          watch.onResize = () => scheduleStreamCheck(watch);
+          scroller.addEventListener('scroll', watch.onScroll, { passive: true });
+          window.addEventListener('resize', watch.onResize);
+          watch.observer = new MutationObserver(() => scheduleStreamCheck(watch));
+          watch.observer.observe(scroller, { subtree: true, childList: true, characterData: true });
+          scheduleStreamCheck(watch);
+        };
+        attach();
+      }
+      const cancelStreamForUser = () => {
+        if (!streamWatch) return;
+        if (streamWatch.state === 'watching' || streamWatch.state === 'locked') {
+          stopStreamObservers(streamWatch);
+          streamWatch.state = 'cancelled';
+        }
+      };
+      const finishStreamFor = (sessionId) => {
+        const watch = streamWatch;
+        if (!watch || watch.sessionId !== sessionId) return false;
+        const scroller = watch.scroller;
+        const row = scroller ? lastUserRow(scroller) : watch.userRow;
+        let holdAfterFinish = watch.state === 'locked';
+        if (!holdAfterFinish && watch.state === 'watching' && scroller && row) {
+          const scrollerRect = scroller.getBoundingClientRect();
+          const rowRect = row.getBoundingClientRect();
+          if (nearConversationBottom(scroller) && rowRect.top < scrollerRect.top - 1) holdAfterFinish = true;
+        }
+        stopStreamObservers(watch);
+        streamWatch = null;
+        if (holdAfterFinish && scroller && scroller.isConnected && row) {
+          alignToUserRow(scroller, row);
+        }
+        // Even a paused/cancelled/short run returns true: this run already followed
+        // the streaming rule, so the old "jump only after completion" path must not run.
+        return true;
+      };
+
       let unsubscribeStatus = () => {};
       if (statusReadable) {
         let previous = new Map();
@@ -3384,7 +3525,13 @@ window.__ModuleLoader__.load({
           for (const [id, state] of status.getSnapshot()) next.set(id, Boolean(state && state.running));
           const sid = currentSessionId(ctx);
           for (const [id, wasRunning] of previous) {
+            const nowRunning = next.get(id) === true;
+            if (!wasRunning && nowRunning) {
+              if (id === sid && lastSession !== null && sid === lastSession) startStreamWatch(id);
+              continue;
+            }
             if (!wasRunning || next.get(id) !== false) continue;
+            if (id === sid && lastSession !== null && sid === lastSession && finishStreamFor(id)) continue;
             unseenCompletions.add(id);
             if (id !== sid || lastSession === null || sid !== lastSession) continue;
             if (pending && pending.sessionId === sid && pending.force) {
@@ -3422,9 +3569,12 @@ window.__ModuleLoader__.load({
           lastScroller = scroller;
           lastSeenTail = latestTail(scroller);
           baselineReady = hadPrevious;
+          detachStreamWatch();
           if (statusSaysRunning(sid)) {
-            // New output is already being generated; let DSH follow it and wait for this run's completion.
+            // Returning while output is still running: follow the same streaming
+            // rule and anchor the prompt once it reaches the viewport top.
             unseenCompletions.delete(sid);
+            startStreamWatch(sid);
           } else if (unseenCompletions.has(sid)) {
             schedulePending('session', sid, true);
           }
@@ -3532,7 +3682,11 @@ window.__ModuleLoader__.load({
         fallbackTimer = window.setInterval(tick, FALLBACK_POLL_MS);
       }
       tick();
-      const cancelOnGesture = () => cancelHold();
+      if (statusReadable && lastSession !== null && statusSaysRunning(lastSession)) startStreamWatch(lastSession);
+      const cancelOnGesture = () => {
+        cancelHold();
+        cancelStreamForUser();
+      };
       const gestures = ['wheel', 'pointerdown', 'touchstart'];
       for (const type of gestures) document.addEventListener(type, cancelOnGesture, true);
       return () => {
@@ -3544,6 +3698,7 @@ window.__ModuleLoader__.load({
         unsubscribeStatus();
         unsubscribeCurrent();
         cancelHold();
+        detachStreamWatch();
         for (const type of gestures) document.removeEventListener(type, cancelOnGesture, true);
       };
     }
@@ -3610,9 +3765,30 @@ window.__ModuleLoader__.load({
       // its data-busy attribute changes. No idle polling timer is kept.
       const containsEnhanceButton = (node) => node instanceof Element
         && (node.matches(ENHANCE_BUTTON_SELECTOR) || node.querySelector(ENHANCE_BUTTON_SELECTOR) !== null || node.closest(ENHANCE_BUTTON_SELECTOR) !== null);
+      // @y1x1n/dsh-prompt-optimizer writes the result only when its dock's
+      // primary Replace button is clicked. Move to the draft start on that
+      // explicit action; Copy/Close/Re-optimize are ignored.
+      const onOptimizerReplace = (event) => {
+        if (!(event.target instanceof Element)) return;
+        const clicked = event.target.closest('button.dsh-po-btn');
+        if (!clicked) return;
+        const label = (clicked.textContent || '').trim();
+        if (label !== '替换输入框' && label !== 'Replace Input') return;
+        const seat = clicked.closest('[data-composer-seat]') || document;
+        window.requestAnimationFrame(() => {
+          const scroller = placeCaretAtDraftStart(seat);
+          if (scroller !== null) {
+            window.requestAnimationFrame(() => { if (scroller.isConnected) scroller.scrollTop = 0; });
+          }
+        });
+      };
+      document.addEventListener('click', onOptimizerReplace, true);
       tick();
       if (typeof MutationObserver !== 'function') {
-        return () => { if (frame !== null) window.cancelAnimationFrame(frame); };
+        return () => {
+          document.removeEventListener('click', onOptimizerReplace, true);
+          if (frame !== null) window.cancelAnimationFrame(frame);
+        };
       }
       const observer = new MutationObserver((records) => {
         for (const record of records) {
@@ -3639,6 +3815,7 @@ window.__ModuleLoader__.load({
       });
       return () => {
         observer.disconnect();
+        document.removeEventListener('click', onOptimizerReplace, true);
         if (frame !== null) window.cancelAnimationFrame(frame);
       };
     }
