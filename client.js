@@ -1342,6 +1342,10 @@ window.__ModuleLoader__.load({
       let heldTimer = null;
       let pendingSpace = null;
       let spaceDecisionTimer = null;
+      // Latched when a hold becomes a recording. It survives window blur while
+      // the physical Space key is still down, so OS auto-repeat cannot insert spaces
+      // after blur/focus loss has stopped the recording.
+      let suppressSpaceUntilKeyUp = false;
       const DOUBLE_SPACE_MIN_GAP_MS = 70;
       const DOUBLE_SPACE_MAX_GAP_MS = 350;
       const SPACE_DECISION_DELAY_MS = DOUBLE_SPACE_MAX_GAP_MS + 30;
@@ -1462,16 +1466,32 @@ window.__ModuleLoader__.load({
         flushPendingSpace();
         queueSingleSpace(current, now);
       };
+      const swallowSpaceEvent = (event) => {
+        event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+      };
       const onKeyDown = (event) => {
-        if (!composerForSpace(event) || held === null) return;
-        // Auto-repeat belongs to the same held Space; never let it insert more spaces
-        // while the recording threshold is pending or after recording has started.
-        if (event.code === 'Space') {
-          event.preventDefault();
-          if (typeof event.stopPropagation === 'function') event.stopPropagation();
-        }
+        if (held === null || event.code !== 'Space') return;
+        // Auto-repeat belongs to the same held Space; never gate this on the
+        // composer still having focus (blur/render may have moved the target).
+        swallowSpaceEvent(event);
       };
       const onCaptureKeyDown = (event) => {
+        if (suppressSpaceUntilKeyUp) {
+          if (event.code === 'Space') {
+            if (event.repeat) {
+              // Still the same physical key held down after recording was stopped
+              // by blur/focus loss: keep swallowing repeats until its keyup arrives.
+              swallowSpaceEvent(event);
+              return;
+            }
+            // A fresh non-repeat Space press means the old keyup was lost; re-arm.
+            suppressSpaceUntilKeyUp = false;
+          } else {
+            suppressSpaceUntilKeyUp = false;
+          }
+        }
         if (held !== null) {
           onKeyDown(event);
           return;
@@ -1502,15 +1522,22 @@ window.__ModuleLoader__.load({
           if (held === null) return;
           if (phase !== 'idle') return;
           held.triggered = true;
+          suppressSpaceUntilKeyUp = true;
           flushPendingSpace();
           spaceReleasePending = false;
           void startRecording();
         }, config.spaceHoldMs);
       };
       const onKeyUp = (event) => {
-        if (event.code !== 'Space' || held === null) return;
-        event.preventDefault();
-        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (event.code !== 'Space') return;
+        if (suppressSpaceUntilKeyUp) {
+          suppressSpaceUntilKeyUp = false;
+          swallowSpaceEvent(event);
+          if (held !== null) finishSpaceHold(true);
+          return;
+        }
+        if (held === null) return;
+        swallowSpaceEvent(event);
         finishSpaceHold(true);
       };
       const onBlur = () => {
@@ -1534,6 +1561,7 @@ window.__ModuleLoader__.load({
         clearSpaceDecisionTimer();
         held = null;
         pendingSpace = null;
+        suppressSpaceUntilKeyUp = false;
         window.removeEventListener('keydown', onCaptureKeyDown, true);
         window.removeEventListener('keyup', onKeyUp, true);
         window.removeEventListener('blur', onBlur);
