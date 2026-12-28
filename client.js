@@ -1925,6 +1925,42 @@ window.__ModuleLoader__.load({
       button.click();
     }
 
+    function optimizerPanelAction(kind) {
+      const buttons = Array.from(document.querySelectorAll('button.dsh-po-btn')).filter((button) => {
+        if (!(button instanceof Element) || !button.isConnected) return false;
+        try { return button.getClientRects().length > 0; } catch { return false; }
+      });
+      const label = (button) => (button.textContent || '').trim();
+      if (kind === 'replace') {
+        return buttons.find((button) => {
+          const text = label(button);
+          return text === '替换输入框' || text === 'Replace Input';
+        }) || null;
+      }
+      return buttons.find((button) => {
+        const text = label(button);
+        const title = (button.getAttribute('title') || '').trim();
+        return text === '重新优化' || text === 'Re-optimize' || text === '重试' || text === 'Retry'
+          || title.startsWith('重新运行优化') || title.startsWith('Re-runs optimization');
+      }) || null;
+    }
+    function runOptimizerReplace() {
+      const button = optimizerPanelAction('replace');
+      if (!button || button.disabled) {
+        toast('当前没有可替换的提示词优化结果');
+        return;
+      }
+      button.click();
+    }
+    function runOptimizerRetry() {
+      const button = optimizerPanelAction('retry');
+      if (!button || button.disabled) {
+        toast('当前没有可重新优化的提示词面板');
+        return;
+      }
+      button.click();
+    }
+
     function runQuickAsk() {
       const panel = document.querySelector('[data-dsh-sidechat]');
       if (panel !== null && panel.getAttribute('data-open') === 'true') {
@@ -2839,6 +2875,22 @@ window.__ModuleLoader__.load({
           aliases: ['quick-keys', 'markdown toc', 'markdown outline'],
           code: 'KeyT',
           run: toggleMarkdownToc,
+        },
+        {
+          id: 'quick-keys.promptOptimizerReplace',
+          label: '提示词优化：替换输入框',
+          aliases: ['quick-keys', 'prompt optimizer', 'replace input'],
+          code: 'Enter',
+          run: runOptimizerReplace,
+          available: () => optimizerPanelAction('replace') !== null,
+        },
+        {
+          id: 'quick-keys.promptOptimizerRetry',
+          label: '提示词优化：重新优化',
+          aliases: ['quick-keys', 'prompt optimizer', 're-optimize', 'retry'],
+          code: 'KeyR',
+          run: runOptimizerRetry,
+          available: () => optimizerPanelAction('retry') !== null,
         },
         {
           id: 'quick-keys.workspaceView',

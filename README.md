@@ -19,6 +19,9 @@
   - **本地术语纠正**：每片转写结果进入输入框前，先用内置的通用高置信映射纠正误识别（如 `MCPA → MCP`、`MCC → MLCC`、`智人体 → 智能体`、`数据管系 → 数据管道`、`findall → find-all`）。不调用额外模型，不增加费用；有歧义的实验/实业/事业、主动/被动等不自动替换。个人补充词表保存在本机 `localStorage` 的 `dsh-voice-continuous:corrections:v1`，不随包公开。
 - **桌面端快捷键**：
   - `Alt+E`：触发 Prompt Optimizer 的「优化」（上下文感知的提示词优化）
+  - `Alt+Enter`：提示词优化结果面板出现「替换输入框」时，直接采用优化稿并回到草稿开头
+  - `Alt+R`：提示词优化结果面板可见时触发「重新优化 / 重试」
+  - `Esc`：沿用 Prompt Optimizer 自带行为——优化中取消请求，否则关闭结果面板
   - `Alt+S`：打开/收起 `dsh-quick-ask` 的侧边快速提问
   - `Alt+O`：打开/收起 `dsh-quick-toc` 的对话大纲
   - `Alt+T`：折叠/展开右侧 Markdown 预览目录（桌面端默认绑定；Web 端不设默认键）
@@ -34,7 +37,7 @@
 - **中键打开本地文件链接和交付卡片**：在输出内容里用鼠标中键点击本地 Markdown 文件链接、文件按钮，或交付文件卡片（图片、Word、Excel、PDF 等，副标题显示「在侧边栏预览」的卡片），会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。卡片右侧的原生打开/应用菜单保持原样。
 - **回复图片增强查看（v0.4.11 起，v0.4.12 修正）**：左键点击回复里的真正图片按钮会打开增强查看层，支持滚轮或按钮缩放（25%–800%）、拖动平移、双击 100%/200%、适应窗口，以及同一会话内上一张/下一张（工具栏或 ↑↓←→）。`Esc` 或点击空白背景关闭；右键菜单与原生拖动保持不变。交付文件卡片及其应用图标/动作按钮、工具行里的图标不会被当作图片收录或拦截。图库只包含当前已渲染在会话 DOM 中的图片；未加载的历史图片需先向上滚动加载。
 - **提问锚定 / 流式回复锁定用户提问顶部（v0.4.15 起，v0.4.17 修正）**：会话开始生成后先正常跟随输出；当本轮用户提问即将被顶出视口顶部时，立即将它对齐到对话区顶部并锁定。后续文字继续在下方生成，屏幕不再自动上移，回复结束时不再额外跳转。新回复开始时会等待本轮新的用户消息行出现，不会在第二轮误锁上一轮提问位置。短回复不足一屏不锁定；用户一旦滚轮、触摸、拖动或点击就取消锁定。观察基于运行状态、DOM 变化和尺寸/滚动事件，只在实际生成时每帧最多检查一次，不使用轮询定时器。切走期间后台完成的回复在切回时仍对齐该轮提问顶部一次；普通切回保留 DSH 原生阅读位置。
-- **上下文感知的提示词优化（v0.4.15 起，采用社区插件）**：`Alt+E` 和输入框的「优化」入口优先使用社区 `@y1x1n/dsh-prompt-optimizer@0.7.0`。它复用当前会话模型，默认读取最近会话上下文（用户消息优先，≤8 条/1600 字符，可关闭），分析后给出诊断和优化稿；支持替换输入框、复制、撤回、重新优化，并明确避免重复追问上下文已经给出的信息。采用后本插件会把光标移到草稿开头并滚回输入区顶部；优化只修改草稿，不自动发送。旧的 `dsh-quick-prompt` 已从默认安装中移除。
+- **上下文感知的提示词优化（v0.4.15 起，采用社区插件）**：`Alt+E` 和输入框的「优化」入口优先使用社区 `@y1x1n/dsh-prompt-optimizer@0.7.0`。它复用当前会话模型，默认读取最近会话上下文（用户消息优先，≤8 条/1600 字符，可关闭），分析后给出诊断和优化稿；支持替换输入框、复制、撤回、重新优化，并明确避免重复追问上下文已经给出的信息。`Alt+Enter`（Web 默认 `Ctrl+Alt+Enter`）直接采用优化稿，`Alt+R`（Web 默认 `Ctrl+Alt+R`）重新优化，`Esc` 取消/关闭；采用后本插件会把光标移到草稿开头并滚回输入区顶部；优化只修改草稿，不自动发送。旧的 `dsh-quick-prompt` 已从默认安装中移除。
 - **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。
 - **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
 
@@ -44,7 +47,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.18 后，按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），并按需下载本地 Qwen3-ASR 作为回退；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.19 后，按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），并按需下载本地 Qwen3-ASR 作为回退；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `@y1x1n/dsh-prompt-optimizer@0.7.0`：提供带近期会话上下文的提示词优化、诊断和结果面板；本机默认启用。`dsh-quick-ask`、`dsh-quick-toc` 分别提供侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -53,7 +56,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.18；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.19；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -64,6 +67,8 @@ quick-keys.enhance            Alt+E
 quick-keys.sidechat           Alt+S
 quick-keys.toc                Alt+O
 quick-keys.markdownToc        Alt+T
+quick-keys.promptOptimizerReplace Alt+Enter
+quick-keys.promptOptimizerRetry Alt+R
 quick-keys.workspaceView      Alt+V
 quick-keys.workspaceProject   Alt+P
 quick-keys.workspaceAllProjects Alt+A
@@ -124,7 +129,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-- dsh-afuli-toolkit@0.4.18
+- dsh-afuli-toolkit@0.4.19
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：连续语音输入（优先 DeepSeek 云端 ASR；本地 Qwen3-ASR 0.6B 与 SenseVoice 依次回退；本地术语纠正、在当前光标位置插入、录音中 Esc 取消、再次 Alt+M 正常停止转写；输入框内短按 Space 输入空格、长按 300 毫秒开始录音、双击 Space 以 70–350 毫秒间隔发送且不预留空格；口述“斜杠/正斜杠”直接输出 `/`；语音修订模式默认关闭，可在设置中开启）、Alt+E/S/O/T/M/V/P/A 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、右侧栏 Markdown 预览目录（可折叠可拖宽）、中键外部文字链接用系统默认浏览器、中键本地文件链接和交付文件卡片用系统默认软件、可配置的对话完成提示音、回复完成后定位阅读起点（含后台完成回复，普通切换保留 DSH 原生位置）、回复图片增强查看（缩放、拖动、上一张/下一张）、流式回复超过一屏时把视口锁定在本轮用户提问顶部（事件驱动，空闲无轮询），提示词优化采用上下文感知的 Prompt Optimizer 并在替换后置顶；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet、dsh-quick-prompt（已卸载；提示词优化统一由 Prompt Optimizer 承担）。
@@ -275,7 +280,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 常用插件：`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all`、`dsh-quick-ask-fixed`、`dsh-quick-toc`、`@y1x1n/dsh-prompt-optimizer`、`dsh-afuli-toolkit`。
 - 已停用，不要主动重装：`dsh-session-delete`、`dsh-pet`。
 - 引用和评论默认不勾选「让模型逐条回应」。
-- 快捷键：`Alt+Q/C/B/L` 引用相关；`Ctrl+F` 当前对话查找；`Ctrl+Shift+,` 跨对话搜索；`Alt+M` 连续语音；`Alt+E` 增强当前提示词；`Alt+S` 侧边快速提问；`Alt+O` 对话大纲；`Alt+T` 折叠/展开 Markdown 预览目录（桌面端默认绑定，Web 端不设默认键）；`Alt+V` 在工作区分组与单列表之间切换；`Alt+P` 展开/收起当前项目；`Alt+A` 展开/收起全部项目；`Ctrl+W` 关闭当前侧边页面（左侧栏全局页面或右侧栏标签，不关闭窗口）；`Ctrl+Alt+Shift+W` 关闭所有页面（右侧栏当前会话全部标签和左侧栏全局页面）。
+- 快捷键：`Alt+Q/C/B/L` 引用相关；`Ctrl+F` 当前对话查找；`Ctrl+Shift+,` 跨对话搜索；`Alt+M` 连续语音；`Alt+E` 优化当前提示词；`Alt+Enter` 采用优化稿替换输入框；`Alt+R` 重新优化；`Esc` 取消/关闭提示词优化；`Alt+S` 侧边快速提问；`Alt+O` 对话大纲；`Alt+T` 折叠/展开 Markdown 预览目录（桌面端默认绑定，Web 端不设默认键）；`Alt+V` 在工作区分组与单列表之间切换；`Alt+P` 展开/收起当前项目；`Alt+A` 展开/收起全部项目；`Ctrl+W` 关闭当前侧边页面（左侧栏全局页面或右侧栏标签，不关闭窗口）；`Ctrl+Alt+Shift+W` 关闭所有页面（右侧栏当前会话全部标签和左侧栏全局页面）。
 - 右侧栏预览 Markdown 时，左侧目录列由 toolkit 提供，可折叠成 18px 的淡色小箭头，拖动右边缘可调整宽度；点击标题直接跳转。
 - 新建会话默认使用「完全权限」；默认模型为 `deepseek-flash`，`reasoningEffort` 为 `max`。
 - 改 DSH 配置或插件前，先检查实际安装版本和当前 profile，必要时先备份；改完报告改了什么、验证结果和未验证项。
@@ -310,7 +315,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 让助手回复多张图片（或一条 Markdown 中连续放多张图片），左键点击其中一张打开增强查看层：滚轮或 + / − 应能缩放，放大后拖动可平移，双击在 100%/200% 间切换，0 恢复适应窗口；用 ↑/↓ 或 ←/→（或工具栏上一张/下一张）能切换同一会话中的图片，Esc 或点击背景关闭。右键菜单和拖动图片的原有行为不应被破坏；回复中带交付文件卡片时，卡片里的文件图标和右侧应用图标不应出现在上一张/下一张列表里，也不应被查看层拦截。只显示当前已加载的回复图片，未加载的旧历史图片需先在会话中向上滚动加载后才进入列表。
 - 让助手回复一个明显超过一屏的长回复：开始时跟随输出；当本轮用户提问到达视口顶部后，屏幕应固定在那里，后续文字继续在下方生成而不再上移；回复结束时不再发生第二次跳转。短回复不应锁定或跳动；输出中一旦滚轮/触摸/拖动/点击，应立即停止接管。
 - 在一个会话正在生成回复时切到别的会话，等它完成后切回：应自动对齐到那一轮用户指令顶部。随后在该回复中看到一半再切走、切回（没有新的回复完成）：应保留你离开前的位置，不应又强制跳到顶部。
-- 在已有对话之后输入草稿并按 Alt+E / 点「优化」：应打开 Prompt Optimizer 结果面板，确认其设置中携带上下文开启并读取到最近会话；替换输入框后草稿被替换，且输入框回到开头、光标在文本前端；可撤回。
+- 在已有对话之后输入草稿并按 Alt+E / 点「优化」：应打开 Prompt Optimizer 结果面板，确认其设置中携带上下文开启并读取到最近会话；按 Alt+Enter 应直接替换输入框，草稿被替换且输入框回到开头、光标在文本前端，可撤回；按 Alt+R 应重新优化；优化进行中或结果面板可见时按 Esc 应取消请求/关闭面板。
 - 确认 profile 的 `ui-theme` 配置中 `fontSize: 16`（正文字号 16px）已生效。
 - 在语音输入中说“打开目录斜杠文件”，确认插入结果是“打开目录/文件”；说“反斜杠”应保持文字不变。
 - 在输入框内短按 Space 确认正常输入一个空格；长按约 0.3 秒确认开始录音，松开空格后停止；再试双击 Space（两次松开的间隔 70–350 毫秒）发送非空草稿，发送内容不额外带空格，过快或过慢都不应发送；快捷键只在主输入框生效。
