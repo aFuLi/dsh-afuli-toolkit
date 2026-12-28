@@ -1929,7 +1929,7 @@ window.__ModuleLoader__.load({
     const FORGE_MODE_LABELS = { standard: '标准', discovery: '需求发现', audit: '高风险' };
     let forgeOneShotStrategy = null;
     let refreshForgeModeBar = () => {};
-    let runForgeApplyEdited = () => false;
+    let openForgePanel = null;
     function currentForgeMode() {
       try {
         const value = window.localStorage.getItem(FORGE_MODE_KEY);
@@ -1946,51 +1946,26 @@ window.__ModuleLoader__.load({
     function setupPromptForgeUI() {
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
       const originalFetch = typeof window.fetch === 'function' ? window.fetch : null;
-      const workbench = { panel: null, editor: null, sourceText: '', appliedBackup: null, applied: false };
-      const readComposerDraft = (input) => {
-        if (!input) return '';
-        try { return typeof input.innerText === 'string' ? input.innerText.replace(/\u00a0/g, ' ') : String(input.textContent || ''); }
-        catch { return String(input.textContent || ''); }
-      };
-      const replaceComposerDraft = (text) => {
-        const input = document.querySelector('[data-composer-input]');
-        if (!input || !input.isContentEditable) return false;
-        try {
-          input.focus();
-          const selection = window.getSelection();
-          if (!selection) return false;
-          const range = document.createRange();
-          range.selectNodeContents(input);
-          selection.removeAllRanges();
-          selection.addRange(range);
-          let ok = false;
-          try { ok = document.execCommand('insertText', false, text); } catch { ok = false; }
-          if (!ok) return false;
-          try {
-            const caret = document.createRange();
-            caret.setStart(input, 0);
-            caret.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(caret);
-          } catch { /* caret positioning is best effort */ }
-          const scroller = input.closest('[data-input-scroll]');
-          if (scroller) scroller.scrollTop = 0;
-          return true;
-        } catch { return false; }
-      };
+      let lastForgeModeUsed = null;
       const forgeFetch = function(input, init) {
         try {
           const url = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
           if (originalFetch && url.includes('dsh-prompt-optimizer/optimize') && init && typeof init.body === 'string') {
             const payload = JSON.parse(init.body);
             if (payload && typeof payload === 'object') {
-              payload.forgeMode = currentForgeMode();
-              // Human-in-the-loop: re-run on the edited workbench text, not the stale composer draft.
-              if (workbench.editor && workbench.editor.isConnected && workbench.editor.value.trim()) payload.text = workbench.editor.value;
+              const mode = currentForgeMode();
+              payload.forgeMode = mode;
+              // Switching mode starts a fresh interpretation of the current composer text.
+              // The human edits the real composer after Replace; there is no side workbench text.
+              if (lastForgeModeUsed !== null && mode !== lastForgeModeUsed && !forgeOneShotStrategy) {
+                payload.forgeStrategy = 'fresh';
+                delete payload.previous;
+              }
               if (forgeOneShotStrategy) {
                 payload.forgeStrategy = forgeOneShotStrategy;
                 forgeOneShotStrategy = null;
               }
+              lastForgeModeUsed = mode;
               init = { ...init, body: JSON.stringify(payload) };
             }
           }
@@ -2008,13 +1983,10 @@ window.__ModuleLoader__.load({
 [data-forge-panel="1"]>*{flex:0 0 auto;min-width:0;max-width:100%}
 [data-forge-panel="1"]>[data-forge-body="1"]{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;padding-right:4px!important;scrollbar-gutter:stable}
 [data-forge-body="1"] *{max-width:none!important;box-sizing:border-box!important}
-[data-forge-body="1"] [data-forge-original="1"]{display:none!important}
-[data-forge-body="1"] pre,[data-forge-body="1"] code,[data-forge-body="1"] textarea{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}
+[data-forge-body="1"]>div[style*="max-height"]{max-height:none!important;overflow:visible!important}
+[data-forge-body="1"] pre,[data-forge-body="1"] code{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}
 [data-forge-body="1"] pre{max-height:none!important;overflow:visible!important}
-[data-forge-panel="1"]>[data-forge-actions="1"]{display:none!important}
-[data-forge-editor="1"]{display:block!important;width:100%!important;min-height:150px!important;max-width:none!important;box-sizing:border-box!important;resize:vertical!important;overflow-y:auto!important;overflow-x:hidden!important;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.28))!important;border-radius:8px!important;background:var(--dsw-alias-bg-layer-3,transparent)!important;color:inherit!important;padding:8px 10px!important;margin:4px 0 0!important;font:inherit!important;line-height:1.55!important;outline:none!important}
-[data-forge-editor="1"]:focus{border-color:var(--dsw-alias-state-info-primary,rgba(70,130,255,.75))!important;box-shadow:0 0 0 2px rgba(70,130,255,.12)!important}
-[data-dsh-forge-modebar="1"]{position:static!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important;align-self:stretch!important;margin-top:8px!important;padding:7px 0 0!important;border:0!important;border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.22))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;max-width:100%!important}
+[data-dsh-forge-modebar="1"]{position:static!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important;align-self:stretch!important;margin-top:6px!important;padding:6px 0 0!important;border:0!important;border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.22))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;max-width:100%!important}
 [data-dsh-forge-modebar="1"] button{max-width:100%;white-space:nowrap!important}
 @media(max-height:720px){[data-forge-panel="1"]{max-height:min(54vh,calc(100vh - 285px))!important}}
 @media(max-width:760px){[data-forge-panel="1"]{width:calc(100vw - 24px)!important;padding:8px!important}[data-dsh-forge-modebar="1"]{gap:4px!important}}
@@ -2022,50 +1994,10 @@ window.__ModuleLoader__.load({
         document.head.appendChild(style);
       }
       let bar = null;
-      let observer = null;
       const swallowKey = (event) => {
         event.preventDefault();
         if (typeof event.stopPropagation === 'function') event.stopPropagation();
         if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-      };
-      const findAction = (kind) => {
-        if (!workbench.panel || !workbench.panel.isConnected) return null;
-        const buttons = Array.from(workbench.panel.querySelectorAll('button.dsh-po-btn'));
-        const label = (b) => (b.textContent || '').trim();
-        if (kind === 'replace') return buttons.find((b) => label(b) === '替换输入框' || label(b) === 'Replace Input') || null;
-        return buttons.find((b) => {
-          const text = label(b);
-          const title = (b.getAttribute('title') || '').trim();
-          return text === '重新优化' || text === 'Re-optimize' || text === '重试' || text === 'Retry'
-            || title.startsWith('重新运行优化') || title.startsWith('Re-runs optimization');
-        }) || null;
-      };
-      const copyEdited = async () => {
-        const text = workbench.editor ? workbench.editor.value : '';
-        if (!text) { toast('当前没有可复制的优化稿'); return; }
-        try { await navigator.clipboard.writeText(text); toast('已复制当前编辑稿'); }
-        catch { toast('复制失败，请直接在编辑框中选中复制'); }
-      };
-      const applyEdited = () => {
-        if (!workbench.editor || !workbench.editor.isConnected) return false;
-        const text = workbench.editor.value;
-        if (!text.trim()) { toast('编辑稿为空，未替换输入框'); return true; }
-        const input = document.querySelector('[data-composer-input]');
-        if (!input) { toast('找不到输入框，无法替换'); return true; }
-        const backup = readComposerDraft(input);
-        if (!replaceComposerDraft(text)) { toast('替换输入框失败，请使用原面板复制按钮'); return true; }
-        workbench.appliedBackup = backup;
-        workbench.applied = true;
-        toast('已把编辑稿写回输入框，可继续编辑或撤回');
-        return true;
-      };
-      const undoEdited = () => {
-        if (!workbench.applied || workbench.appliedBackup === null) return;
-        if (replaceComposerDraft(workbench.appliedBackup)) {
-          workbench.applied = false;
-          workbench.appliedBackup = null;
-          toast('已撤回，输入框恢复为替换前内容');
-        } else toast('撤回失败，请手动恢复输入框');
       };
       const makeButton = (label, title, onClick) => {
         const button = document.createElement('button');
@@ -2085,71 +2017,17 @@ window.__ModuleLoader__.load({
           button.style.borderColor = on ? 'currentColor' : 'rgba(127,127,127,.35)';
           button.style.opacity = on ? '1' : '.72';
         }
-        const undo = bar.querySelector('button[data-forge-undo="1"]');
-        if (undo) undo.style.display = workbench.applied ? '' : 'none';
-        const apply = bar.querySelector('button[data-forge-apply="1"]');
-        if (apply) {
-          apply.style.fontWeight = '600';
-          apply.style.borderColor = workbench.applied ? 'rgba(127,127,127,.35)' : 'currentColor';
-        }
       };
       refreshForgeModeBar = updateBar;
-      const syncEditor = () => {
-        const body = workbench.panel && workbench.panel.isConnected ? workbench.panel.querySelector(':scope > [data-forge-body="1"]') : null;
-        if (!body) return;
-        const original = body.querySelector(':scope > div[style*="max-height"]');
-        if (!original) return;
-        const source = original.textContent || '';
-        if (!workbench.editor || !workbench.editor.isConnected) {
-          const editor = document.createElement('textarea');
-          editor.setAttribute('data-forge-editor', '1');
-          editor.setAttribute('aria-label', '可编辑的优化稿');
-          editor.spellcheck = false;
-          editor.addEventListener('input', () => {
-            workbench.sourceText = ''; // editor now owns the working copy; do not overwrite until a new result arrives
-            autosize();
-            updateBar();
-          });
-          editor.addEventListener('keydown', (event) => { if (event.key === 'Tab') event.preventDefault(); });
-          const autosize = () => {
-            if (!editor.isConnected) return;
-            editor.style.height = 'auto';
-            const next = Math.max(150, Math.min(600, editor.scrollHeight + 2));
-            editor.style.height = next + 'px';
-          };
-          workbench.editor = editor;
-          original.parentNode.insertBefore(editor, original);
-          original.setAttribute('data-forge-original', '1');
-          editor.value = source;
-          workbench.sourceText = source;
-          autosize();
-        } else if (source && source !== workbench.sourceText) {
-          // A new generation produced a new draft: replace the working copy.
-          workbench.editor.value = source;
-          workbench.sourceText = source;
-          workbench.applied = false;
-          workbench.appliedBackup = null;
-          const autosize = () => { workbench.editor.style.height = 'auto'; workbench.editor.style.height = Math.max(150, Math.min(600, workbench.editor.scrollHeight + 2)) + 'px'; };
-          autosize();
-        }
-      };
       const ensureBar = () => {
         const optimize = document.querySelector('button.dsh-po-opt');
         const panel = document.querySelector('[role="region"][aria-label="提示词优化"], [role="region"][aria-label="Prompt Optimizer"], [role="region"][aria-label="Prompt optimizer"]');
         if (!optimize || !panel) {
-          if (bar) { bar.remove(); bar = null; refreshForgeModeBar = () => {}; }
-          workbench.panel = null; workbench.editor = null; workbench.sourceText = ''; workbench.applied = false; workbench.appliedBackup = null;
+          if (bar) { bar.remove(); bar = null; openForgePanel = null; updateBar(); refreshForgeModeBar = () => {}; }
           return;
         }
-        if (workbench.panel !== panel) {
-          workbench.panel = panel; workbench.editor = null; workbench.sourceText = ''; workbench.applied = false; workbench.appliedBackup = null;
-          panel.setAttribute('data-forge-panel', '1');
-          for (const child of panel.children) {
-            if (child !== bar && child.querySelector && child.querySelector('pre')) child.setAttribute('data-forge-body', '1');
-            else if (child !== bar && child.querySelector && child.querySelectorAll(':scope > button.dsh-po-btn').length > 0 && !child.querySelector('pre')) child.setAttribute('data-forge-actions', '1');
-          }
-        }
-        // Classify children again after React rerenders (attributes on replaced nodes are lost).
+        openForgePanel = panel;
+        panel.setAttribute('data-forge-panel', '1');
         for (const child of panel.children) {
           if (child === bar) continue;
           if (child.querySelector && child.querySelector('pre')) child.setAttribute('data-forge-body', '1');
@@ -2159,9 +2037,9 @@ window.__ModuleLoader__.load({
           if (!bar) {
             bar = document.createElement('div');
             bar.setAttribute('data-dsh-forge-modebar', '1');
-            bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;';
+            bar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:12px;';
             const title = document.createElement('span');
-            title.textContent = 'Forge';
+            title.textContent = 'Forge 模式';
             title.style.cssText = 'opacity:.7;margin-right:2px;';
             bar.appendChild(title);
             for (const [mode, label] of Object.entries(FORGE_MODE_LABELS)) {
@@ -2169,22 +2047,14 @@ window.__ModuleLoader__.load({
               button.setAttribute('data-forge-mode', mode);
               bar.appendChild(button);
             }
-            bar.appendChild(makeButton('重新生成', '按当前模式重新生成：以编辑框里的当前内容为输入', () => runOptimizerRetry(false)));
             bar.appendChild(makeButton('换思路', '换一种结构重写（Alt+R）：不沿用上一版结构', () => runOptimizerRetry(true)));
-            const apply = makeButton('应用编辑稿', '把当前编辑框内容写回输入框（Alt+Enter）', () => applyEdited());
-            apply.setAttribute('data-forge-apply', '1'); bar.appendChild(apply);
-            const undo = makeButton('撤回', '把输入框恢复为本次替换前的内容', () => undoEdited());
-            undo.setAttribute('data-forge-undo', '1'); bar.appendChild(undo);
-            bar.appendChild(makeButton('复制', '复制编辑框中的当前内容', () => { void copyEdited(); }));
           }
           panel.appendChild(bar);
         }
-        syncEditor();
         updateBar();
       };
-      observer = typeof MutationObserver === 'function' ? new MutationObserver(ensureBar) : null;
+      const observer = typeof MutationObserver === 'function' ? new MutationObserver(ensureBar) : null;
       if (observer) observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-      runForgeApplyEdited = applyEdited;
       const onForgeKeyDown = (event) => {
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
         if (!document.querySelector('button.dsh-po-opt')) return;
@@ -2194,10 +2064,10 @@ window.__ModuleLoader__.load({
         else if (code === 'Digit2' || code === 'Numpad2') mode = 'discovery';
         else if (code === 'Digit3' || code === 'Numpad3') mode = 'audit';
         if (mode) { swallowKey(event); setForgeMode(mode); return; }
-        if ((code === 'KeyR' || event.key.toLowerCase() === 'r') && findAction('retry')) {
+        if ((code === 'KeyR' || event.key.toLowerCase() === 'r') && optimizerPanelAction('retry')) {
           swallowKey(event); runOptimizerRetry(true); return;
         }
-        if (code === 'Enter' && workbench.editor && workbench.editor.isConnected) {
+        if (code === 'Enter' && optimizerPanelAction('replace')) {
           swallowKey(event); runOptimizerReplace();
         }
       };
@@ -2209,10 +2079,11 @@ window.__ModuleLoader__.load({
         const styleNode = document.getElementById(STYLE_ID);
         if (styleNode) styleNode.remove();
         window.removeEventListener('keydown', onForgeKeyDown, true);
-        if (runForgeApplyEdited === applyEdited) runForgeApplyEdited = () => false;
+        openForgePanel = null;
         if (refreshForgeModeBar === updateBar) refreshForgeModeBar = () => {};
         if (originalFetch && window.fetch === forgeFetch) window.fetch = originalFetch;
         forgeOneShotStrategy = null;
+        lastForgeModeUsed = null;
       };
     }
 
@@ -2236,7 +2107,6 @@ window.__ModuleLoader__.load({
       }) || null;
     }
     function runOptimizerReplace() {
-      if (runForgeApplyEdited()) return;
       const button = optimizerPanelAction('replace');
       if (!button || button.disabled) {
         toast('当前没有可替换的提示词优化结果');
