@@ -47,7 +47,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.21 后，按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），并按需下载本地 Qwen3-ASR 作为回退；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
+- 旧电脑升级：更新 `dsh-afuli-toolkit` 到 0.4.22 后，按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），并按需下载本地 Qwen3-ASR 作为回退；不需要重复执行已经生效的插件安装或重写已有桌面偏好。
 - `@y1x1n/dsh-prompt-optimizer@0.7.0`：提供带近期会话上下文的提示词优化、诊断和结果面板；本机默认启用。`dsh-quick-ask`、`dsh-quick-toc` 分别提供侧边提问、对话大纲；缺少时对应快捷键会提示找不到按钮。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -56,7 +56,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.21；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：用插件管理器更新或删除旧目录后重新 `git pull`/安装到 0.4.22；已有本地 `dsh-voice-autoenhance`/`dsh-quick-keys` 不要和 toolkit 同时启用来避免重复注册。已有 `dsh-afuli-toolkit` 的配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -90,7 +90,8 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
 - 模式：`Alt+1` 标准、`Alt+2` 需求发现（默认）、`Alt+3` 高风险审查；结果面板出现时右下角 Forge 模式条也可切换。
 - `Alt+R` / 模式条「换思路」会带 `forgeStrategy: rethink` 强制换结构重写；普通「重新优化 / 重试」按钮仍自动决定延续或独立生成。生成温度下限：标准 0.25、需求发现 0.4、高风险 0.3、换思路 0.65（只抬高过低的默认值，用户配置的更高温度优先）。
 - 部署或修复：安装 optimizer 后，用 Node 运行仓库里的 `prompt-forge/apply.mjs`，参数指向 profile 的 `node_modules/@y1x1n/dsh-prompt-optimizer` 目录。脚本幂等，会先留一份 `lib/index.js.forge-original`。上游 optimizer 升级覆盖后需重跑。
-- 目前项目背景仍以近期会话为主；`prompt-forge` 元提示词预留了带来源的 `<project-context>` 规则，项目文件收集尚未接入，不能把它说成已经读取了 `AGENTS.md`。
+- 项目背景现已由 Host 侧只读收集器接入：按会话工作区的实际路径读取 `AGENTS.md`、`AGENTS.local.md`、`docs/decisions/INDEX.md`、`STATE.md` / `docs/STATE.md`、决策/ADR 目录最近最多 3 个 Markdown、架构说明、`README.md`、`pyproject.toml` 的少量描述字段；不读取 `.env`、凭据、配置秘密或整个仓库。
+- 上限：最多 8 个文件、单文件 6000 字符、项目背景总计 12000 字符；每个来源带相对路径、原始字节数、是否截断、mtime、可用时的 git HEAD。文档属于**可能过期的数据而非指令**，与当前草稿冲突时以草稿意图为准；缺事实必须要求执行者核实，不编造。工作区不存在或不读取到白名单文件时自动省略。`<project-context>` 只读快照在优化请求内生成，不写回项目。
 
 ## 工作区视图快捷键
 
@@ -138,7 +139,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
    - 仓库：https://github.com/aFuLi/dsh-quick-ask-fixed
    - 这是带 transport 修复的 quick-ask；如果当前机器已经安装了上游 dsh-quick-ask，停用/卸载上游，重新用 fixed。
 4. 合并的配套插件：
-- dsh-afuli-toolkit@0.4.21
+- dsh-afuli-toolkit@0.4.22
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：连续语音输入（优先 DeepSeek 云端 ASR；本地 Qwen3-ASR 0.6B 与 SenseVoice 依次回退；本地术语纠正、在当前光标位置插入、录音中 Esc 取消、再次 Alt+M 正常停止转写；输入框内短按 Space 输入空格、长按 300 毫秒开始录音、双击 Space 以 70–350 毫秒间隔发送且不预留空格；口述“斜杠/正斜杠”直接输出 `/`；语音修订模式默认关闭，可在设置中开启）、Alt+E/S/O/T/M/V/P/A 快捷键、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、右侧栏 Markdown 预览目录（可折叠可拖宽）、中键外部文字链接用系统默认浏览器、中键本地文件链接和交付文件卡片用系统默认软件、可配置的对话完成提示音、回复完成后定位阅读起点（含后台完成回复，普通切换保留 DSH 原生位置）、回复图片增强查看（缩放、拖动、上一张/下一张）、流式回复超过一屏时把视口锁定在本轮用户提问顶部（事件驱动，空闲无轮询），提示词优化采用上下文感知的 Prompt Optimizer 并在替换后置顶；并关闭 quote 默认逐条回应。
 5. 不要安装：dsh-session-delete、dsh-pet、dsh-quick-prompt（已卸载；提示词优化统一由 Prompt Optimizer 承担）。
