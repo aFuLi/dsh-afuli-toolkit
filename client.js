@@ -1925,6 +1925,105 @@ window.__ModuleLoader__.load({
       button.click();
     }
 
+    const FORGE_MODE_KEY = 'quick-keys.promptForge.mode';
+    const FORGE_MODE_LABELS = { standard: '标准', discovery: '需求发现', audit: '高风险' };
+    let forgeOneShotStrategy = null;
+    let refreshForgeModeBar = () => {};
+    function currentForgeMode() {
+      try {
+        const value = window.localStorage.getItem(FORGE_MODE_KEY);
+        if (value === 'standard' || value === 'discovery' || value === 'audit') return value;
+      } catch { /* localStorage may be unavailable */ }
+      return 'discovery';
+    }
+    function setForgeMode(mode, announce = true) {
+      if (!(mode in FORGE_MODE_LABELS)) return;
+      try { window.localStorage.setItem(FORGE_MODE_KEY, mode); } catch { /* session-only */ }
+      refreshForgeModeBar();
+      if (announce) toast('提示词优化模式：' + FORGE_MODE_LABELS[mode]);
+    }
+    function setupPromptForgeUI() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+      const originalFetch = typeof window.fetch === 'function' ? window.fetch : null;
+      const forgeFetch = function(input, init) {
+        try {
+          const url = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
+          if (originalFetch && url.includes('dsh-prompt-optimizer/optimize') && init && typeof init.body === 'string') {
+            const payload = JSON.parse(init.body);
+            if (payload && typeof payload === 'object') {
+              payload.forgeMode = currentForgeMode();
+              if (forgeOneShotStrategy) {
+                payload.forgeStrategy = forgeOneShotStrategy;
+                forgeOneShotStrategy = null;
+              }
+              init = { ...init, body: JSON.stringify(payload) };
+            }
+          }
+        } catch { /* let the original request proceed unchanged */ }
+        return originalFetch ? originalFetch.call(window, input, init) : Promise.reject(new Error('fetch unavailable'));
+      };
+      if (originalFetch) window.fetch = forgeFetch;
+      let bar = null;
+      const makeButton = (label, title, onClick) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.title = title;
+        button.style.cssText = 'border:1px solid rgba(127,127,127,.35);border-radius:6px;padding:3px 8px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:12px;line-height:1.45;';
+        button.addEventListener('click', onClick);
+        return button;
+      };
+      const updateBar = () => {
+        if (!bar || !bar.isConnected) return;
+        const active = currentForgeMode();
+        for (const button of bar.querySelectorAll('button[data-forge-mode]')) {
+          const on = button.getAttribute('data-forge-mode') === active;
+          button.style.fontWeight = on ? '700' : '400';
+          button.style.borderColor = on ? 'currentColor' : 'rgba(127,127,127,.35)';
+          button.style.opacity = on ? '1' : '.72';
+        }
+      };
+      refreshForgeModeBar = updateBar;
+      const ensureBar = () => {
+        const optimize = document.querySelector('button.dsh-po-opt');
+        const panel = document.querySelector('[role="region"][aria-label="提示词优化"], [role="region"][aria-label="Prompt Optimizer"], [role="region"][aria-label="Prompt optimizer"]');
+        if (!optimize || !panel) {
+          if (bar) { bar.remove(); bar = null; refreshForgeModeBar = () => {}; }
+          return;
+        }
+        if (!bar || !bar.isConnected) {
+          bar = document.createElement('div');
+          bar.setAttribute('data-dsh-forge-modebar', '1');
+          bar.style.cssText = 'position:fixed;right:18px;bottom:118px;z-index:2147483000;display:flex;align-items:center;gap:5px;padding:5px 7px;border-radius:8px;border:1px solid rgba(127,127,127,.35);background:var(--dsh-bg-elevated,var(--background-elevated,Canvas));color:var(--dsh-text-primary,var(--foreground,CanvasText));box-shadow:0 2px 10px rgba(0,0,0,.16);font-size:12px;';
+          const title = document.createElement('span');
+          title.textContent = 'Forge';
+          title.style.cssText = 'opacity:.7;margin-right:2px;';
+          bar.appendChild(title);
+          for (const [mode, label] of Object.entries(FORGE_MODE_LABELS)) {
+            const button = makeButton(label, '提示词优化模式：' + label, () => setForgeMode(mode));
+            button.setAttribute('data-forge-mode', mode);
+            bar.appendChild(button);
+          }
+          const rethink = makeButton('换思路', '不沿用上一版结构：触发重新优化并换一种思路重写', () => runOptimizerRetry());
+          rethink.setAttribute('data-forge-rethink', '1');
+          bar.appendChild(rethink);
+          document.body.appendChild(bar);
+          refreshForgeModeBar = updateBar;
+        }
+        updateBar();
+      };
+      const observer = typeof MutationObserver === 'function' ? new MutationObserver(ensureBar) : null;
+      if (observer) observer.observe(document.body, { subtree: true, childList: true });
+
+      ensureBar();
+      return () => {
+        if (observer) observer.disconnect();
+        if (bar) bar.remove();
+        if (originalFetch && window.fetch === forgeFetch) window.fetch = originalFetch;
+        forgeOneShotStrategy = null;
+      };
+    }
+
     function optimizerPanelAction(kind) {
       const buttons = Array.from(document.querySelectorAll('button.dsh-po-btn')).filter((button) => {
         if (!(button instanceof Element) || !button.isConnected) return false;
@@ -1952,12 +2051,13 @@ window.__ModuleLoader__.load({
       }
       button.click();
     }
-    function runOptimizerRetry() {
+    function runOptimizerRetry(rethink = true) {
       const button = optimizerPanelAction('retry');
       if (!button || button.disabled) {
         toast('当前没有可重新优化的提示词面板');
         return;
       }
+      if (rethink) forgeOneShotStrategy = 'rethink';
       button.click();
     }
 
@@ -2891,6 +2991,30 @@ window.__ModuleLoader__.load({
           code: 'KeyR',
           run: runOptimizerRetry,
           available: () => optimizerPanelAction('retry') !== null,
+        },
+        {
+          id: 'quick-keys.forgeModeStandard',
+          label: '提示词优化模式：标准',
+          aliases: ['quick-keys', 'prompt forge', 'standard'],
+          code: 'Digit1',
+          run: () => setForgeMode('standard'),
+          available: () => document.querySelector('button.dsh-po-opt') !== null,
+        },
+        {
+          id: 'quick-keys.forgeModeDiscovery',
+          label: '提示词优化模式：需求发现',
+          aliases: ['quick-keys', 'prompt forge', 'discovery'],
+          code: 'Digit2',
+          run: () => setForgeMode('discovery'),
+          available: () => document.querySelector('button.dsh-po-opt') !== null,
+        },
+        {
+          id: 'quick-keys.forgeModeAudit',
+          label: '提示词优化模式：高风险审查',
+          aliases: ['quick-keys', 'prompt forge', 'audit', 'high risk'],
+          code: 'Digit3',
+          run: () => setForgeMode('audit'),
+          available: () => document.querySelector('button.dsh-po-opt') !== null,
         },
         {
           id: 'quick-keys.workspaceView',
@@ -4247,6 +4371,7 @@ window.__ModuleLoader__.load({
       }
       ctx.effect(() => migrateQuoteDefaultOff(), 'quick-keys: quote default off');
           ctx.effect(() => setupEnhancedDraftStart(), 'quick-keys: enhanced draft starts at top');
+      ctx.effect(() => setupPromptForgeUI(), 'quick-keys: prompt forge mode bar and request metadata');
     }
 
     const inject = ['shortcuts', 'layout', 'sidebarRight', 'slots', 'remote', 'remote.desktopFiles', 'remote.workspaceFiles', 'uiSession', 'uiSession.sessionStatus'];
