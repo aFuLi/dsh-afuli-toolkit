@@ -3392,6 +3392,9 @@ window.__ModuleLoader__.load({
       let pumpTimer = null;
       let streamWatch = null;
       let lastSettledPromptKey = null;
+      // Runs already in progress when a session is opened are left to DSH native
+      // follow/scroll. Suppress both streaming anchoring and post-completion jumps for them.
+      const nativeRunningSessions = new Set();
       const promptRowIds = new WeakMap();
       let promptRowSequence = 0;
       const promptRowKey = (row) => {
@@ -3627,11 +3630,22 @@ window.__ModuleLoader__.load({
           for (const [id, wasRunning] of previous) {
             const nowRunning = next.get(id) === true;
             if (!wasRunning && nowRunning) {
-              if (id === sid && lastSession !== null && sid === lastSession) startStreamWatch(id);
+              if (id === sid && lastSession !== null && sid === lastSession
+                && !nativeRunningSessions.has(id)) startStreamWatch(id);
               continue;
             }
             if (!wasRunning || next.get(id) !== false) continue;
-            if (id === sid && lastSession !== null && sid === lastSession && finishStreamFor(id)) continue;
+            if (id === sid && lastSession !== null && sid === lastSession) {
+              if (nativeRunningSessions.delete(id)) {
+                // Opened mid-run: native DSH owned this reply until it completed.
+                // Do not add an unseen jump or schedule the old completion anchor.
+                const activeScroller = lastScroller && lastScroller.isConnected
+                  ? lastScroller : document.querySelector('[data-conversation-scroll]');
+                lastSettledPromptKey = promptRowKey(activeScroller ? lastUserRow(activeScroller) : null);
+                continue;
+              }
+              if (finishStreamFor(id)) continue;
+            }
             unseenCompletions.add(id);
             if (id !== sid || lastSession === null || sid !== lastSession) continue;
             if (pending && pending.sessionId === sid && pending.force) {
@@ -3661,6 +3675,7 @@ window.__ModuleLoader__.load({
         }
         if (sid !== null && sid !== lastSession) {
           const hadPrevious = lastSession !== null;
+          if (lastSession !== null) nativeRunningSessions.delete(lastSession);
           lastSession = sid;
           cancelHold();
           pending = null;
@@ -3672,11 +3687,11 @@ window.__ModuleLoader__.load({
           detachStreamWatch();
           lastSettledPromptKey = promptRowKey(lastUserRow(scroller));
           if (statusSaysRunning(sid)) {
-            // Returning while output is still running: follow the same streaming
-            // rule and anchor the prompt once it reaches the viewport top.
+            // The reply was already running before this session was opened:
+            // keep DSH native follow/scroll and do not anchor this run.
             unseenCompletions.delete(sid);
-            lastSettledPromptKey = null;
-            startStreamWatch(sid);
+            nativeRunningSessions.add(sid);
+            lastSettledPromptKey = promptRowKey(lastUserRow(scroller));
           } else if (unseenCompletions.has(sid)) {
             schedulePending('session', sid, true);
           }
@@ -3785,8 +3800,9 @@ window.__ModuleLoader__.load({
       }
       tick();
       if (statusReadable && lastSession !== null && statusSaysRunning(lastSession)) {
-        lastSettledPromptKey = null;
-        startStreamWatch(lastSession);
+        // Loaded/opened while a reply was already in flight: native DSH only.
+        nativeRunningSessions.add(lastSession);
+        lastSettledPromptKey = promptRowKey(lastScroller ? lastUserRow(lastScroller) : null);
       } else if (lastSettledPromptKey === null) {
         // Remember the prompt from the already-rendered previous turn so the
         // next running event waits for its own new prompt row before locking.
@@ -3809,6 +3825,7 @@ window.__ModuleLoader__.load({
         unsubscribeCurrent();
         cancelHold();
         detachStreamWatch();
+        nativeRunningSessions.clear();
         for (const type of gestures) document.removeEventListener(type, cancelOnGesture, true);
       };
     }
