@@ -326,4 +326,28 @@ if (fs.existsSync(clientPath)) {
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge on-demand review client applied');
   }
+  if (!client.includes('data-forge-idea-markdown')) {
+    replaceClient(
+      '(0, import_jsx_runtime3.jsx)("pre", { style: { ...styles.pre, whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 }, children: idea.body }),',
+      '(0, import_jsx_runtime3.jsx)("div", { "data-forge-idea-markdown": "1", "data-forge-analysis-markdown": "1", children: (0, import_jsx_runtime3.jsx)(ForgeAnalysisMarkdown, { text: idea.body }) }),'
+    );
+    // Human-selected/different mode reruns should use the original draft while a
+    // previous optimized result is applied, not the applied optimized copy.
+    replaceClient(
+      '    const onLiveScroll = () => {\n',
+      '    const forgeSourceDraft = applied && (input.draft ?? "") === applied.text ? applied.backup : (input.draft ?? "");\n    (0, import_react3.useEffect)(() => {\n      const onForgeRegenerate = () => {\n        if (!owns || state.status === "loading" || !String(forgeSourceDraft ?? "").trim()) return;\n        void controller.optimize(forgeSourceDraft, p.sessionId);\n      };\n      window.addEventListener("dsh-forge-regenerate", onForgeRegenerate);\n      return () => window.removeEventListener("dsh-forge-regenerate", onForgeRegenerate);\n    }, [owns, state.status, state.applied, input.draft, p.sessionId, forgeSourceDraft]);\n    const onLiveScroll = () => {\n'
+    );
+    // Keep the applied backup across re-optimization/mode switch so Undo can
+    // still restore the true original draft after a newer result is rejected.
+    replaceClient(
+      'last: { text: draft, sessionId, prefix }, applied: null });',
+      'last: { text: draft, sessionId, prefix }, applied: state.applied });'
+    );
+    replaceClient(
+      '      const nextDraft = state.last?.prefix ? `${state.last.prefix} ${currentOptimized}` : currentOptimized;\n      controller.markApplied({ backup: input.draft ?? "", text: nextDraft });',
+      '      const nextDraft = state.last?.prefix ? `${state.last.prefix} ${currentOptimized}` : currentOptimized;\n      const currentDraft = input.draft ?? "";\n      const backup = applied && currentDraft === applied.text ? applied.backup : currentDraft;\n      controller.markApplied({ backup, text: nextDraft });'
+    );
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge idea Markdown and original-draft preservation applied');
+  }
 }

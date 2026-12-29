@@ -1964,6 +1964,7 @@ window.__ModuleLoader__.load({
     let lastGeneratingForgeMode = 'discovery';
     let refreshForgeModeBar = () => {};
     let openForgePanel = null;
+    let triggerForgeAutoRegenerate = () => false;
     function currentForgeMode() {
       try {
         const value = window.localStorage.getItem(FORGE_MODE_KEY);
@@ -1974,10 +1975,17 @@ window.__ModuleLoader__.load({
     (() => { const initial = currentForgeMode(); if (initial !== 'rethink') lastGeneratingForgeMode = initial; })();
     function setForgeMode(mode, announce = true) {
       if (!(mode in FORGE_MODE_LABELS)) return;
+      const previousMode = currentForgeMode();
       if (mode !== 'rethink') lastGeneratingForgeMode = mode;
       try { window.localStorage.setItem(FORGE_MODE_KEY, mode); } catch { /* session-only */ }
       refreshForgeModeBar();
-      if (announce) toast('提示词优化模式：' + FORGE_MODE_LABELS[mode]);
+      let rerun = false;
+      // Switching mode while a completed optimization result is visible should
+      // automatically run once again on the original/current source draft.
+      // announce=false is used by explicit flows (idea adoption) that trigger
+      // their own regeneration with extra one-shot inputs.
+      if (announce && mode !== previousMode) rerun = triggerForgeAutoRegenerate();
+      if (announce) toast('提示词优化模式：' + FORGE_MODE_LABELS[mode] + (rerun ? '；正在基于原文重新优化' : ''));
     }
     function setupPromptForgeUI() {
       if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
@@ -2075,6 +2083,12 @@ window.__ModuleLoader__.load({
         }
       };
       refreshForgeModeBar = updateBar;
+      triggerForgeAutoRegenerate = () => {
+        const optimize = document.querySelector('button.dsh-po-opt');
+        if (!openForgePanel || !openForgePanel.isConnected || !optimize || optimize.disabled) return false;
+        window.dispatchEvent(new CustomEvent('dsh-forge-regenerate'));
+        return true;
+      };
       const positionPanel = (panel) => {
         if (!panel || !panel.isConnected) return;
         try {
@@ -2173,8 +2187,13 @@ window.__ModuleLoader__.load({
           toast('当前无法按此思路优化，请确认输入框有草稿且未在优化中');
           return;
         }
+        if (!triggerForgeAutoRegenerate()) {
+          forgeOneShotIdea = null;
+          forgeOneShotStrategy = null;
+          toast('当前无法按此思路优化，请确认输入框有草稿且未在优化中');
+          return;
+        }
         toast('按所选思路，用「' + FORGE_MODE_LABELS[target] + '」生成优化稿');
-        optimize.click();
       };
       window.addEventListener('dsh-forge-choose-idea', onForgeChooseIdea);
       window.addEventListener('keydown', onForgeKeyDown, true);
@@ -2192,6 +2211,7 @@ window.__ModuleLoader__.load({
         window.removeEventListener('resize', onForgeResize);
         openForgePanel = null;
         if (refreshForgeModeBar === updateBar) refreshForgeModeBar = () => {};
+        triggerForgeAutoRegenerate = () => false;
         if (originalFetch && window.fetch === forgeFetch) window.fetch = originalFetch;
         forgeOneShotStrategy = null;
         lastForgeModeUsed = null;
