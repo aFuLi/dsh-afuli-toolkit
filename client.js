@@ -1979,17 +1979,18 @@ window.__ModuleLoader__.load({
         style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
-[data-forge-panel="1"]{display:flex!important;flex-direction:column!important;width:min(980px,calc(100vw - 48px))!important;max-width:100%!important;max-height:min(58vh,560px)!important;margin:0 auto 6px!important;padding:10px 12px!important;box-sizing:border-box!important;overflow:hidden!important}
+[data-forge-panel="1"]{position:fixed!important;left:50%!important;bottom:var(--forge-overlay-bottom,150px)!important;transform:translateX(-50%)!important;z-index:2147483000!important;display:flex!important;flex-direction:column!important;width:min(980px,calc(100vw - 48px),var(--forge-overlay-width,980px))!important;max-width:100%!important;max-height:min(58vh,560px,calc(100vh - var(--forge-overlay-bottom,150px) - 20px))!important;margin:0!important;padding:10px 12px!important;box-sizing:border-box!important;overflow:hidden!important;box-shadow:0 12px 36px rgba(0,0,0,.22),0 2px 8px rgba(0,0,0,.12)!important}
 [data-forge-panel="1"]>*{flex:0 0 auto;min-width:0;max-width:100%}
 [data-forge-panel="1"]>[data-forge-body="1"]{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;padding-right:4px!important;scrollbar-gutter:stable}
 [data-forge-body="1"] *{max-width:none!important;box-sizing:border-box!important}
 [data-forge-body="1"]>div[style*="max-height"]{max-height:none!important;overflow:visible!important}
 [data-forge-body="1"] pre,[data-forge-body="1"] code{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}
 [data-forge-body="1"] pre{max-height:none!important;overflow:visible!important}
+[data-forge-body="1"] textarea.dsh-po-edit{display:block!important;width:100%!important;box-sizing:border-box!important;min-height:120px!important;height:22vh!important;max-height:min(28vh,calc(100vh - var(--forge-overlay-bottom,150px) - 170px))!important;overflow-y:auto!important;overflow-x:hidden!important;resize:vertical!important;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.28))!important;border-radius:7px!important;background:var(--dsw-alias-bg-layer-3,transparent)!important;color:inherit!important;padding:6px 8px!important;margin:2px 0 0!important;font:inherit!important;line-height:1.55!important;outline:none!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
+[data-forge-body="1"] textarea.dsh-po-edit:focus{border-color:var(--dsw-alias-state-info-primary,rgba(70,130,255,.75))!important;box-shadow:0 0 0 2px rgba(70,130,255,.12)!important}
 [data-dsh-forge-modebar="1"]{position:static!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important;align-self:stretch!important;margin-top:6px!important;padding:6px 0 0!important;border:0!important;border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.22))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;max-width:100%!important}
 [data-dsh-forge-modebar="1"] button{max-width:100%;white-space:nowrap!important}
-@media(max-height:720px){[data-forge-panel="1"]{max-height:min(54vh,calc(100vh - 285px))!important}}
-@media(max-width:760px){[data-forge-panel="1"]{width:calc(100vw - 24px)!important;padding:8px!important}[data-dsh-forge-modebar="1"]{gap:4px!important}}
+@media(max-width:760px){[data-forge-panel="1"]{width:min(calc(100vw - 24px),var(--forge-overlay-width,980px))!important;padding:8px!important}[data-dsh-forge-modebar="1"]{gap:4px!important}}
 `;
         document.head.appendChild(style);
       }
@@ -2019,6 +2020,18 @@ window.__ModuleLoader__.load({
         }
       };
       refreshForgeModeBar = updateBar;
+      const positionPanel = (panel) => {
+        if (!panel || !panel.isConnected) return;
+        try {
+          const seat = document.querySelector('[data-composer-seat]');
+          const rect = seat ? seat.getBoundingClientRect() : null;
+          const viewportH = window.innerHeight || document.documentElement.clientHeight || 0;
+          const bottom = rect && rect.top > 80 && viewportH > 0 ? Math.max(12, viewportH - rect.top + 8) : 150;
+          const availableWidth = rect && rect.width > 260 ? rect.width : 980;
+          panel.style.setProperty('--forge-overlay-bottom', Math.round(bottom) + 'px');
+          panel.style.setProperty('--forge-overlay-width', Math.round(Math.max(300, availableWidth)) + 'px');
+        } catch { /* CSS fallback coordinates still apply */ }
+      };
       const ensureBar = () => {
         const optimize = document.querySelector('button.dsh-po-opt');
         const panel = document.querySelector('[role="region"][aria-label="提示词优化"], [role="region"][aria-label="Prompt Optimizer"], [role="region"][aria-label="Prompt optimizer"]');
@@ -2028,6 +2041,7 @@ window.__ModuleLoader__.load({
         }
         openForgePanel = panel;
         panel.setAttribute('data-forge-panel', '1');
+        positionPanel(panel);
         for (const child of panel.children) {
           if (child === bar) continue;
           if (child.querySelector && child.querySelector('pre')) child.setAttribute('data-forge-body', '1');
@@ -2072,6 +2086,8 @@ window.__ModuleLoader__.load({
         }
       };
       window.addEventListener('keydown', onForgeKeyDown, true);
+      const onForgeResize = () => { if (openForgePanel && openForgePanel.isConnected) positionPanel(openForgePanel); };
+      window.addEventListener('resize', onForgeResize);
       try { ensureBar(); } catch (error) { console.warn('[dsh-quick-keys] prompt forge UI failed:', error); }
       return () => {
         if (observer) observer.disconnect();
@@ -2079,6 +2095,7 @@ window.__ModuleLoader__.load({
         const styleNode = document.getElementById(STYLE_ID);
         if (styleNode) styleNode.remove();
         window.removeEventListener('keydown', onForgeKeyDown, true);
+        window.removeEventListener('resize', onForgeResize);
         openForgePanel = null;
         if (refreshForgeModeBar === updateBar) refreshForgeModeBar = () => {};
         if (originalFetch && window.fetch === forgeFetch) window.fetch = originalFetch;
@@ -4052,6 +4069,35 @@ window.__ModuleLoader__.load({
         return scroller;
       };
 
+      const placeCaretAtDraftEnd = (seat) => {
+        const scroller = seat.querySelector('[data-input-scroll]');
+        const input = seat.querySelector('[data-composer-input]');
+        if (!scroller || !input) return null;
+        const doc = input.ownerDocument;
+        try {
+          // Focus the real composer so Space double-tap / typing immediately targets it.
+          try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+          const selection = doc.defaultView ? doc.defaultView.getSelection() : null;
+          if (selection) {
+            const range = doc.createRange();
+            const walker = doc.createTreeWalker(input, 4);
+            let last = null;
+            let node = walker.nextNode();
+            while (node) {
+              if (node.nodeValue && node.nodeValue.length > 0) last = node;
+              node = walker.nextNode();
+            }
+            if (last) range.setStart(last, last.nodeValue.length);
+            else range.selectNodeContents(input);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        } catch { /* Focus/selection best effort: still scroll to the bottom. */ }
+        scroller.scrollTop = scroller.scrollHeight;
+        return scroller;
+      };
+
       const ENHANCE_BUTTON_SELECTOR = '[data-dsh-plugin="quick-prompt"][data-dsh-part="enhance"]';
       const tick = () => {
         for (const button of document.querySelectorAll(ENHANCE_BUTTON_SELECTOR)) {
@@ -4090,10 +4136,10 @@ window.__ModuleLoader__.load({
         if (label !== '替换输入框' && label !== 'Replace Input') return;
         const seat = clicked.closest('[data-composer-seat]') || document;
         window.requestAnimationFrame(() => {
-          const scroller = placeCaretAtDraftStart(seat);
-          if (scroller !== null) {
-            window.requestAnimationFrame(() => { if (scroller.isConnected) scroller.scrollTop = 0; });
-          }
+          placeCaretAtDraftEnd(seat);
+          // Lexical may reconcile the replaced draft on the next frame; re-focus and
+          // put the caret at the end again so double-Space/send targets the new content.
+          window.requestAnimationFrame(() => { if (clicked.isConnected || seat.isConnected) placeCaretAtDraftEnd(seat); });
         });
       };
       document.addEventListener('click', onOptimizerReplace, true);
