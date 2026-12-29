@@ -61,17 +61,17 @@ console.log('Prompt Forge ready in', pkg);
 const clientPath = path.join(lib, 'client.js');
 if (fs.existsSync(clientPath)) {
   let client = fs.readFileSync(clientPath, 'utf8');
+  const clientBackup = clientPath + '.forge-original';
+  const replaceClient = (oldText, newText) => {
+    const at = client.indexOf(oldText);
+    if (at < 0 || client.indexOf(oldText, at + 1) >= 0) {
+      console.error('Client patch target not found:', oldText.slice(0, 100));
+      process.exit(1);
+    }
+    client = client.slice(0, at) + newText + client.slice(at + oldText.length);
+  };
   if (!client.includes('data-forge-result-editor')) {
-    const clientBackup = clientPath + '.forge-original';
     if (!fs.existsSync(clientBackup)) fs.copyFileSync(clientPath, clientBackup);
-    const replaceClient = (oldText, newText) => {
-      const at = client.indexOf(oldText);
-      if (at < 0 || client.indexOf(oldText, at + 1) >= 0) {
-        console.error('Client patch target not found:', oldText.slice(0, 100));
-        process.exit(1);
-      }
-      client = client.slice(0, at) + newText + client.slice(at + oldText.length);
-    };
     replaceClient(
       'const [undoneFlash, setUndoneFlash] = (0, import_react3.useState)(false);',
       'const [undoneFlash, setUndoneFlash] = (0, import_react3.useState)(false);\n      const [editedOptimized, setEditedOptimized] = (0, import_react3.useState)(null);'
@@ -94,5 +94,62 @@ if (fs.existsSync(clientPath)) {
     );
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge editable result client applied');
+  }
+  if (!client.includes('data-forge-analysis-markdown')) {
+    if (!fs.existsSync(clientBackup)) fs.copyFileSync(clientPath, clientBackup);
+    replaceClient(
+      'var import_react2 = require("react");',
+      'var forgeMarkdownPrimitives = (() => { try { return require("@deepseek-ai/dsh-client-ui-primitives/client"); } catch (error) { console.warn("[Prompt Forge] Markdown renderer unavailable, falling back to plain text:", error); return null; } })();\nvar import_react2 = require("react");'
+    );
+    const analysisHelpers = [
+      'var FORGE_MARKDOWN_LABELS = {',
+      '  code: { copyLabel: "复制", copiedLabel: "已复制", toolbarLabels: { codeLabel: "代码", wrapLabel: "自动换行", unwrapLabel: "取消换行" } },',
+      '  footnotes: "脚注"',
+      '};',
+      'function forgeAnalysisMarkdown(source) {',
+      '  const lines = String(source ?? "").split(/\\r?\\n/);',
+      '  const out = [];',
+      '  let rows = [];',
+      '  const flush = () => {',
+      '    if (!rows.length) return;',
+      '    out.push("| " + rows[0].join(" | ") + " |");',
+      '    out.push("| --- | --- | --- |");',
+      '    for (const row of rows.slice(1)) out.push("| " + row.join(" | ") + " |");',
+      '    rows = [];',
+      '  };',
+      '  for (const line of lines) {',
+      '    const trimmed = line.trim();',
+      '    const parts = trimmed ? trimmed.split("|").map((cell) => cell.trim()) : [];',
+      '    // Display-only conversion: Prompt Forge summaries use three pipe-separated cells.',
+      '    // Real Markdown tables (leading/trailing pipes) and other Markdown pass through unchanged.',
+      '    if (parts.length === 3 && parts.every((cell) => cell.length > 0) && !trimmed.startsWith("|") && !trimmed.startsWith("`")) {',
+      '      rows.push(parts);',
+      '    } else {',
+      '      flush();',
+      '      out.push(line);',
+      '    }',
+      '  }',
+      '  flush();',
+      '  return out.join("\\n");',
+      '}',
+      'function ForgeAnalysisMarkdown({ text }) {',
+      '  const raw = String(text ?? "");',
+      '  const MarkdownText = forgeMarkdownPrimitives && forgeMarkdownPrimitives.MarkdownText;',
+      '  if (MarkdownText) return (0, import_jsx_runtime3.jsx)(MarkdownText, { text: forgeAnalysisMarkdown(raw), labels: FORGE_MARKDOWN_LABELS, variant: "compact", omitHtml: true });',
+      '  return (0, import_jsx_runtime3.jsx)("pre", { style: styles.pre, children: raw });',
+      '}',
+      ''
+    ].join('\n');
+    replaceClient('function createResultDock(controller) {', analysisHelpers + 'function createResultDock(controller) {');
+    replaceClient(
+      'const [analysisOpen, setAnalysisOpen] = (0, import_react3.useState)(true);',
+      'const [analysisOpen, setAnalysisOpen] = (0, import_react3.useState)(false);'
+    );
+    replaceClient(
+      'analysisOpen && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: styles.analysisBody, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("pre", { style: styles.pre, children: result.analysis }) })',
+      'analysisOpen && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: styles.analysisBody, "data-forge-analysis-markdown": "1", children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeAnalysisMarkdown, { text: result.analysis }) }),'
+    );
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge analysis Markdown rendering applied');
   }
 }
