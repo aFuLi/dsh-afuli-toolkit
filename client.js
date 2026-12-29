@@ -3860,7 +3860,7 @@ window.__ModuleLoader__.load({
         const row = scroller ? lastUserRow(scroller) : watch.userRow;
         if (row) lastSettledPromptKey = promptRowKey(row);
         let holdAfterFinish = watch.state === 'locked' && !watch.waitingForNewPrompt;
-        if (!holdAfterFinish && watch.state === 'watching' && !watch.waitingForNewPrompt && scroller && row) {
+        if (!holdAfterFinish && (watch.state === 'watching' || watch.state === 'paused') && !watch.waitingForNewPrompt && scroller && row) {
           const scrollerRect = scroller.getBoundingClientRect();
           const rowRect = row.getBoundingClientRect();
           if (nearConversationBottom(scroller) && rowRect.top < scrollerRect.top - 1) holdAfterFinish = true;
@@ -4056,8 +4056,10 @@ window.__ModuleLoader__.load({
       }
       tick();
       if (statusReadable && lastSession !== null && statusSaysRunning(lastSession)) {
-        // Loaded/opened while a reply was already in flight: native DSH only.
-        nativeRunningSessions.add(lastSession);
+        // Plugin loaded/reloaded while this same session was already generating.
+        // We missed the stream start, but must still perform the ordinary completion
+        // fallback: after settling, jump to the current turn's prompt if it is above
+        // the viewport. Do NOT mark this as an intentionally-entered native-only run.
         lastSettledPromptKey = promptRowKey(lastScroller ? lastUserRow(lastScroller) : null);
       } else if (lastSettledPromptKey === null) {
         // Remember the prompt from the already-rendered previous turn so the
