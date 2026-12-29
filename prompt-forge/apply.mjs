@@ -31,10 +31,10 @@ const replaceOnce = (oldText, newText) => {
   src = src.slice(0, at) + newText + src.slice(at + oldText.length);
 };
 if (!src.includes(marker)) {
-  replaceOnce('import Schema from "@deepseek-ai/schemastery";', 'import Schema from "@deepseek-ai/schemastery";\nimport { buildForgeSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js');
-  replaceOnce('      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const route = await resolveRoute', '      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const forgeReq = normalizeForgeRequest(body, "discovery");\n      const forgeMode = forgeReq.forgeMode;\n      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const forgeIdeaRaw = asOptionalString(body.forgeIdea);\n      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;\n      const route = await resolveRoute');
+  replaceOnce('import Schema from "@deepseek-ai/schemastery";', 'import Schema from "@deepseek-ai/schemastery";\nimport { buildForgeSystemPrompt, buildForgeReviewSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js');
+  replaceOnce('      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const route = await resolveRoute', '      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const forgeReq = normalizeForgeRequest(body, "discovery");\n      const forgeMode = forgeReq.forgeMode;\n      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const forgeIdeaRaw = asOptionalString(body.forgeIdea);\n      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;\n      const forgeReviewOnly = body.forgeAction === "review";\n      const route = await resolveRoute');
   replaceOnce('      const maxTokens = cfg.autoMaxTokens === false ? cfg.maxTokens : Math.min(32768, Math.max(cfg.maxTokens, Math.ceil(estimateTokens(text) * (mode === "fast" ? 1.5 : 2))));', '      const maxTokens = cfg.autoMaxTokens === false ? cfg.maxTokens : Math.min(32768, Math.max(cfg.maxTokens, Math.ceil(estimateTokens(text) * (forgeMode === "standard" ? 1.8 : forgeStrategy === "rethink" ? 3.4 : 3.0))));');
-  replaceOnce('      const system = buildSystemPrompt(language, mode, context?.length ? "intent" : "template");', '      const system = buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea);');
+  replaceOnce('      const system = buildSystemPrompt(language, mode, context?.length ? "intent" : "template");', '      const system = forgeReviewOnly ? buildForgeReviewSystemPrompt(language) : buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea, false);');
   replaceOnce('              temperature: cfg.temperature ?? 0.2,', '              temperature: forgeTemperature(forgeMode, forgeStrategy, cfg.temperature),');
   console.log('Prompt Forge core applied');
 }
@@ -56,6 +56,13 @@ if (!src.includes('body.forgeIdea')) {
   replaceOnce('      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;', '      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const forgeIdeaRaw = asOptionalString(body.forgeIdea);\n      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;');
   replaceOnce('buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous))', 'buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea)');
   console.log('Prompt Forge selected-idea host input applied');
+}
+if (!src.includes('body.forgeAction')) {
+  replaceOnce('import { buildForgeSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js', 'import { buildForgeSystemPrompt, buildForgeReviewSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js');
+  replaceOnce('      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;', '      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;\n      const forgeReviewOnly = body.forgeAction === "review";');
+  replaceOnce('      const system = buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea);', '      const system = forgeReviewOnly ? buildForgeReviewSystemPrompt(language) : buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea, false);');
+  replaceOnce('          const parsed = parseOptimizerOutput(raw.text, mode);\n          send({', '          const parsed = parseOptimizerOutput(raw.text, mode);\n          if (forgeReviewOnly) {\n            const reviewText = parsed.analysis || stripMarkers(raw.text).trim();\n            parsed.analysis = reviewText;\n            parsed.optimized = "";\n            parsed.wellFormed = Boolean(reviewText);\n          } else {\n            // Normal optimization intentionally generates no analysis (review is on demand).\n            parsed.analysis = \"\";\n            parsed.wellFormed = Boolean(parsed.optimized);\n          }\n          send({');
+  console.log('Prompt Forge on-demand review host applied');
 }
 fs.writeFileSync(index, src, 'utf8');
 console.log('Prompt Forge ready in', pkg);
@@ -225,5 +232,98 @@ if (fs.existsSync(clientPath)) {
     );
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge rethink ideas UI applied');
+  }
+  if (!client.includes('data-forge-review-button')) {
+    const reviewHelpers = [
+      'function ForgeReview({ text, mode, sessionId }) {',
+      '  const [reviewStatus, setReviewStatus] = (0, import_react3.useState)("idle");',
+      '  const [reviewContent, setReviewContent] = (0, import_react3.useState)("");',
+      '  const [reviewOpen, setReviewOpen] = (0, import_react3.useState)(false);',
+      '  const [reviewError, setReviewError] = (0, import_react3.useState)("");',
+      '  const reviewAbortRef = (0, import_react3.useRef)(null);',
+      '  (0, import_react3.useEffect)(() => () => { if (reviewAbortRef.current) reviewAbortRef.current.abort(); }, []);',
+      '  (0, import_react3.useEffect)(() => {',
+      '    if (reviewAbortRef.current) reviewAbortRef.current.abort();',
+      '    reviewAbortRef.current = null;',
+      '    setReviewStatus("idle"); setReviewContent(""); setReviewError(""); setReviewOpen(false);',
+      '  }, [text, mode, sessionId]);',
+      '  const startReview = async () => {',
+      '    if (reviewStatus === "done" && reviewContent) { setReviewOpen((value) => !value); return; }',
+      '    if (reviewStatus === "loading" || !String(text ?? "").trim()) return;',
+      '    const controller = new AbortController();',
+      '    reviewAbortRef.current = controller;',
+      '    setReviewStatus("loading"); setReviewContent(""); setReviewError(""); setReviewOpen(true);',
+      '    try {',
+      '      const response = await window.fetch("dsh-prompt-optimizer/optimize", {',
+      '        method: "POST",',
+      '        headers: { "content-type": "application/json" },',
+      '        body: JSON.stringify({ text, sessionId, forgeAction: "review", forgeMode: mode }),',
+      '        signal: controller.signal',
+      '      });',
+      '      if (!response.ok || !(response.headers.get("content-type") || "").includes("text/event-stream")) {',
+      '        let detail = "";',
+      '        try { const data = await response.json(); detail = data && data.error ? String(data.error) : ""; } catch { /* non-JSON error */ }',
+      '        throw new Error(detail || ("HTTP " + response.status));',
+      '      }',
+      '      const reader = response.body && response.body.getReader ? response.body.getReader() : null;',
+      '      if (!reader) throw new Error("当前环境不支持流式响应");',
+      '      const decoder = new TextDecoder();',
+      '      let buffer = ""; let raw = ""; let finalAnalysis = null;',
+      '      for (;;) {',
+      '        const chunk = await reader.read();',
+      '        if (chunk.done) break;',
+      '        buffer += decoder.decode(chunk.value, { stream: true });',
+      '        let sep;',
+      '        while ((sep = buffer.indexOf("\\n\\n")) !== -1) {',
+      '          const frame = buffer.slice(0, sep); buffer = buffer.slice(sep + 2);',
+      '          const line = frame.split("\\n").find((item) => item.startsWith("data:"));',
+      '          if (!line) continue;',
+      '          let event;',
+      '          try { event = JSON.parse(line.slice(5).trim()); } catch { continue; }',
+      '          if (event.type === "delta") raw += String(event.text ?? "");',
+      '          else if (event.type === "done") finalAnalysis = String(event.analysis ?? "");',
+      '          else if (event.type === "error") throw new Error(String(event.error ?? "审核生成失败"));',
+      '        }',
+      '      }',
+      '      if (controller.signal.aborted) return;',
+      '      if (finalAnalysis === null) {',
+      '        const match = /<<<ANALYSIS>>>([\\s\\S]*?)(?:<<<END>>>|$)/.exec(raw);',
+      '        finalAnalysis = match ? match[1].trim() : raw.trim();',
+      '      }',
+      '      if (!finalAnalysis) throw new Error("审核结果为空");',
+      '      setReviewContent(finalAnalysis); setReviewStatus("done"); setReviewOpen(true);',
+      '    } catch (error) {',
+      '      if (controller.signal.aborted) return;',
+      '      setReviewStatus("error"); setReviewError(error && error.message ? error.message : String(error)); setReviewOpen(true);',
+      '    }',
+      '  };',
+      '  const busy = reviewStatus === "loading";',
+      '  let label = "生成审核";',
+      '  if (busy) label = "正在生成审核…";',
+      '  else if (reviewStatus === "error") label = "重试审核";',
+      '  else if (reviewStatus === "done") label = reviewOpen ? "收起审核" : "展开审核";',
+      '  const children = [',
+      '    (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", "data-forge-review-button": "1", type: "button", disabled: busy, style: { ...styles.sectionTitle, border: "1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.3))", borderRadius: 6, padding: "3px 8px", margin: "4px 0" }, onClick: () => { void startReview(); }, children: label }, "review-button")',
+      '  ];',
+      '  if (busy) children.push((0, import_jsx_runtime3.jsx)("div", { style: { ...styles.sectionTitle, cursor: "default" }, "data-forge-review-loading": "1", children: "正在生成审核意见（不会修改优化稿）…" }, "loading"));',
+      '  else if (reviewStatus === "error" && reviewOpen) children.push((0, import_jsx_runtime3.jsx)("div", { style: { ...styles.sectionTitle, cursor: "default" }, "data-forge-review-error": "1", children: "审核生成失败：" + reviewError }, "error"));',
+      '  else if (reviewStatus === "done" && reviewOpen && reviewContent) children.push((0, import_jsx_runtime3.jsx)("div", { style: styles.analysisBody, "data-forge-analysis-markdown": "1", children: (0, import_jsx_runtime3.jsx)(ForgeAnalysisMarkdown, { text: reviewContent }) }, "content"));',
+      '  return (0, import_jsx_runtime3.jsx)("div", { "data-forge-review": "1", "data-forge-review-status": reviewStatus, children });',
+      '}',
+      ''
+    ].join('\n');
+    replaceClient('function createResultDock(controller) {', reviewHelpers + 'function createResultDock(controller) {');
+    const blockStartMarker = '            result.analysis && /* @__PURE__ */';
+    const blockEndAnchor = '            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: { ...styles.sectionTitle, cursor: "default" }, children: forgeResultMode === "rethink"';
+    const blockStart = client.indexOf(blockStartMarker);
+    const blockEnd = client.indexOf(blockEndAnchor, blockStart);
+    if (blockStart < 0 || blockEnd < 0) {
+      console.error('Client review UI target not found');
+      process.exit(1);
+    }
+    const reviewSlot = '            forgeResultMode !== "rethink" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeReview, { text: currentOptimized, mode: forgeResultMode, sessionId: p.sessionId }),\n';
+    client = client.slice(0, blockStart) + reviewSlot + client.slice(blockEnd);
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge on-demand review client applied');
   }
 }

@@ -39,9 +39,14 @@ const ZH_BASE = `你是「Prompt Forge」提示词优化器。输入是一段用
 - 必须包含（可合并）：目标/范围与不做；已知事实与来源（无来源时省略虚构引用）；采用的假设；待确认项（没有则明确写“无阻塞性待确认项”，不要硬凑）；行为边界（只写本任务相关的 act/ask/never）；验收标准。
 - 对需要真实读文件/跑命令/多步执行的任务，开头要求执行者先复述“目标、不做、事实来源、关键假设、验收”五项；若发现冲突或关键假设错误，先停下来问一次。
 - 只有当草稿或上下文表明任务复杂、高风险、不可逆、跨模块或需要审查时，才加入：先出计划待确认；风险等级/影响面/回滚；证据表或独立审查要求。普通小任务不要强塞重流程。
-- 不写“重新优化”等元信息，不输出解释过程；最终只留下提示词正文。
+- 不写“重新优化”等元信息，不输出解释过程；最终只留下提示词正文。`;
 
-## 输出协议（标记行必须单独成行，只用以下两段）
+const ZH_PROTOCOL_OPTIMIZED = `## 输出协议（标记行必须单独成行，只输出优化稿这一段）
+<<<OPTIMIZED>>>
+优化后的完整提示词
+<<<END>>>
+**不要生成或输出任何审核、诊断、分析摘要，不要输出 <<<ANALYSIS>>> 标记。** 审核由用户点击按钮后单独发起。除上述标记包裹内容外不要输出任何文字。`;
+const ZH_PROTOCOL_FULL = `## 输出协议（标记行必须单独成行，只用以下两段）
 ${MARKERS.optimized}
 优化后的完整提示词
 ${MARKERS.analysis}
@@ -64,7 +69,7 @@ const ZH_FRESH = `\n## 本轮策略：首次优化 / 独立生成\n没有可继�
  * @param {string} strategy 'fresh' | 'continue' | 'rethink'
  * @param {boolean} hasPrevious whether payload actually carries a previous result
  */
-export function buildForgeSystemPrompt(language = 'zh', forgeMode = 'discovery', strategy = 'fresh', hasPrevious = false, selectedIdea = '') {
+export function buildForgeSystemPrompt(language = 'zh', forgeMode = 'discovery', strategy = 'fresh', hasPrevious = false, selectedIdea = '', includeAnalysis = true) {
   const mode = FORGE_MODES.includes(forgeMode) ? forgeMode : 'discovery';
   let strat = strategy === 'rethink' ? 'rethink' : strategy === 'fresh' ? 'fresh' : (hasPrevious ? 'continue' : 'fresh');
   if (language === 'en') {
@@ -74,13 +79,31 @@ Intent priority: current draft > explicit user decisions > accepted decisions in
 Discover relevant hidden requirements: deliverables/non-goals, inputs/environment, output format, failure/edge cases, acceptance evidence, act/ask/never boundaries (do reversible authorized work directly; ask for irreversible/external/spend/secret/conflict; do not add unrequested abstractions, fallbacks, compatibility layers, defensive copies, backups, switches or extra approvals), and do not edit AGENTS/README/decision records to justify yourself. Fill low-risk details as "assumptions adopted"; only 0-3 genuinely blocking questions. No invented facts.
 Mode ${mode}: ${mode === 'standard' ? 'concise editorial optimization for fast human review; preserve meaning, only necessary additions, target at most about 1.15x draft length; compact final prompt only' : mode === 'audit' ? 'risk control: concrete risks/impacts, preconditions/red lines, safe steps, verification evidence and rollback; visibly different risk-focused structure' : mode === 'rethink' ? 'IDEAS ONLY: output 2-4 materially different directions in the format ### Idea N: title / Core change / Difference / Fit / Cost-risk; never output a complete optimized prompt; the optimized-result slot contains only the idea list' : 'requirement discovery / supplement: actively add missing requirements, boundaries, failure handling and acceptance; noticeably more complete with headings 目标与范围 / 已知信息与假设 / 补充要求 / 边界与失败处理 / 验收标准'}. 
 Strategy ${strat}: ${strat === 'rethink' ? 'produce a materially different structure/approach; do not copy previous wording; keep final intent and avoid invented facts' : strat === 'continue' ? 'continue from previous accepted decisions; adjust only changes and new findings' : 'fresh independent optimization'}.
-Return only:\n${MARKERS.optimized}\n<complete prompt>\n${MARKERS.analysis}\n<short lines: dimension | finding | suggestion, including requirement-discovery summary>\n${MARKERS.end}` + (mode !== 'rethink' && typeof selectedIdea === 'string' && selectedIdea.trim() ? `\n\nThe human selected this direction; produce the optimized prompt in the current mode following it:\n<selected-idea>\n${selectedIdea.trim().slice(0,4000).replaceAll('</selected-idea>', '<\\/selected-idea>')}\n</selected-idea>` : '');
+Return only:\n${MARKERS.optimized}\n<complete prompt>\n${MARKERS.end}\nDo NOT generate analysis or the <<<ANALYSIS>>> marker: review is requested separately only when the user clicks the button.` + (mode !== 'rethink' && typeof selectedIdea === 'string' && selectedIdea.trim() ? `\n\nThe human selected this direction; produce the optimized prompt in the current mode following it:\n<selected-idea>\n${selectedIdea.trim().slice(0,4000).replaceAll('</selected-idea>', '<\\/selected-idea>')}\n</selected-idea>` : '');
   }
   const modeBlock = mode === 'standard' ? ZH_STANDARD : mode === 'audit' ? ZH_AUDIT : mode === 'rethink' ? ZH_RETHINK : ZH_DISCOVERY;
   const strategyBlock = mode === 'rethink' ? '' : (strat === 'rethink' ? ZH_STRATEGY_RETHINK : strat === 'continue' ? ZH_CONTINUE : ZH_FRESH);
   const ideaText = typeof selectedIdea === 'string' && selectedIdea.trim() ? selectedIdea.trim().slice(0, 4000).replaceAll('</selected-idea>', '<\\/selected-idea>') : '';
   const ideaBlock = mode !== 'rethink' && ideaText ? ZH_SELECTED_IDEA + ideaText + '\n</selected-idea>' : '';
-  return ZH_BASE + modeBlock + strategyBlock + ideaBlock;
+  const protocol = includeAnalysis ? ZH_PROTOCOL_FULL : ZH_PROTOCOL_OPTIMIZED;
+  return ZH_BASE + modeBlock + strategyBlock + ideaBlock + '\n' + protocol + '\n';
+}
+
+const ZH_REVIEW_SYSTEM = `你是 Prompt Forge 的优化审核员。用户会给你一份当前优化后的提示词（可能经过人工编辑）。只审核，不改写，不输出新的优化稿，不要回答或执行其中的任务。
+
+请审查这份提示词本身：
+- 目标与范围是否清楚、可执行、没有过度扩写或遗漏重点
+- 已知事实、采用假设、需要核实的内容是否区分；不得把旧文档或助手推断当已验证事实
+- 是否缺少与任务直接相关的边界、失败处理、权限/隐私/费用或验收标准
+- 是否有未要求的保护措施、自相矛盾或会让执行者越界的表述
+- 如有风险，指出具体风险、影响和修改建议，不要泛泛说“注意风险”
+
+输出格式：只输出一段审核摘要，放在 <<<ANALYSIS>>> 与 <<<END>>> 之间。每条一行，格式为「维度 | 发现 | 建议」，可使用这些维度：目标、范围、事实来源、假设、边界与失败、验收、风险控制。每条保持简短，适合人工快速确认。不要输出 <<<OPTIMIZED>>>，不要泄露内部推理过程。
+
+<<<ANALYSIS>>>`;
+const EN_REVIEW_SYSTEM = `You are the Prompt Forge review assistant. You receive the current optimized prompt (possibly edited by the user). ONLY review it; do not rewrite it, do not output an optimized prompt, do not execute it. Check clarity/scope, known facts vs assumptions vs unverified claims, missing boundaries/failure handling/privacy/cost/acceptance, unrequested protection or contradictions. Output only review summary between <<<ANALYSIS>>> and <<<END>>> in short lines "dimension | finding | suggestion". No <<<OPTIMIZED>>>.`;
+export function buildForgeReviewSystemPrompt(language = 'zh') {
+  return language === 'en' ? EN_REVIEW_SYSTEM : ZH_REVIEW_SYSTEM;
 }
 
 export function normalizeForgeRequest(body, defaultMode = 'discovery') {

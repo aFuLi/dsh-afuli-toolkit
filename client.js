@@ -1956,7 +1956,8 @@ window.__ModuleLoader__.load({
           const url = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : '');
           if (originalFetch && url.includes('dsh-prompt-optimizer/optimize') && init && typeof init.body === 'string') {
             const payload = JSON.parse(init.body);
-            if (payload && typeof payload === 'object') {
+            // Review requests are read-only审核 and must not consume mode/idea one-shots or be rewritten.
+            if (payload && typeof payload === 'object' && payload.forgeAction !== 'review') {
               const mode = currentForgeMode();
               payload.forgeMode = mode;
               window.__dshForgeLastRequestMode = mode;
