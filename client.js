@@ -1926,19 +1926,23 @@ window.__ModuleLoader__.load({
     }
 
     const FORGE_MODE_KEY = 'quick-keys.promptForge.mode';
-    const FORGE_MODE_LABELS = { standard: '标准', discovery: '需求发现', audit: '高风险' };
+    const FORGE_MODE_LABELS = { standard: '标准优化', discovery: '需求发现', audit: '风险控制', rethink: '换思路' };
     let forgeOneShotStrategy = null;
+    let forgeOneShotIdea = null;
+    let lastGeneratingForgeMode = 'discovery';
     let refreshForgeModeBar = () => {};
     let openForgePanel = null;
     function currentForgeMode() {
       try {
         const value = window.localStorage.getItem(FORGE_MODE_KEY);
-        if (value === 'standard' || value === 'discovery' || value === 'audit') return value;
+        if (value === 'standard' || value === 'discovery' || value === 'audit' || value === 'rethink') return value;
       } catch { /* localStorage may be unavailable */ }
       return 'discovery';
     }
+    (() => { const initial = currentForgeMode(); if (initial !== 'rethink') lastGeneratingForgeMode = initial; })();
     function setForgeMode(mode, announce = true) {
       if (!(mode in FORGE_MODE_LABELS)) return;
+      if (mode !== 'rethink') lastGeneratingForgeMode = mode;
       try { window.localStorage.setItem(FORGE_MODE_KEY, mode); } catch { /* session-only */ }
       refreshForgeModeBar();
       if (announce) toast('提示词优化模式：' + FORGE_MODE_LABELS[mode]);
@@ -1955,15 +1959,25 @@ window.__ModuleLoader__.load({
             if (payload && typeof payload === 'object') {
               const mode = currentForgeMode();
               payload.forgeMode = mode;
-              // Switching mode starts a fresh interpretation of the current composer text.
-              // The human edits the real composer after Replace; there is no side workbench text.
-              if (lastForgeModeUsed !== null && mode !== lastForgeModeUsed && !forgeOneShotStrategy) {
+              window.__dshForgeLastRequestMode = mode;
+              if (forgeOneShotIdea) {
+                // A human-selected rethink direction: generate a full prompt in the
+                // last real generating mode, with the chosen idea as an explicit input.
+                payload.forgeIdea = forgeOneShotIdea;
                 payload.forgeStrategy = 'fresh';
                 delete payload.previous;
-              }
-              if (forgeOneShotStrategy) {
-                payload.forgeStrategy = forgeOneShotStrategy;
+                forgeOneShotIdea = null;
                 forgeOneShotStrategy = null;
+              } else {
+                // Switching mode starts a fresh interpretation of the current composer text.
+                if (lastForgeModeUsed !== null && mode !== lastForgeModeUsed) {
+                  payload.forgeStrategy = 'fresh';
+                  delete payload.previous;
+                }
+                if (forgeOneShotStrategy) {
+                  payload.forgeStrategy = forgeOneShotStrategy;
+                  forgeOneShotStrategy = null;
+                }
               }
               lastForgeModeUsed = mode;
               init = { ...init, body: JSON.stringify(payload) };
@@ -1995,6 +2009,7 @@ window.__ModuleLoader__.load({
 [data-forge-analysis-markdown="1"] p{margin:3px 0!important}
 [data-forge-body="1"] textarea.dsh-po-edit{display:block!important;width:100%!important;box-sizing:border-box!important;min-height:120px!important;height:22vh!important;max-height:min(28vh,calc(100vh - var(--forge-overlay-bottom,150px) - 170px))!important;overflow-y:auto!important;overflow-x:hidden!important;resize:vertical!important;border:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.28))!important;border-radius:7px!important;background:var(--dsw-alias-bg-layer-3,transparent)!important;color:inherit!important;padding:6px 8px!important;margin:2px 0 0!important;font:inherit!important;line-height:1.55!important;outline:none!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 [data-forge-body="1"] textarea.dsh-po-edit:focus{border-color:var(--dsw-alias-state-info-primary,rgba(70,130,255,.75))!important;box-shadow:0 0 0 2px rgba(70,130,255,.12)!important}
+[data-forge-removed="1"]{display:none!important}
 [data-dsh-forge-modebar="1"]{position:static!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px!important;align-self:stretch!important;margin-top:6px!important;padding:6px 0 0!important;border:0!important;border-top:1px solid var(--dsw-alias-border-l3,rgba(128,128,128,.22))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;max-width:100%!important}
 [data-dsh-forge-modebar="1"] button{max-width:100%;white-space:nowrap!important}
 @media(max-width:760px){[data-forge-panel="1"]{width:min(calc(100vw - 24px),var(--forge-overlay-width,980px))!important;padding:8px!important}[data-dsh-forge-modebar="1"]{gap:4px!important}}
@@ -2049,6 +2064,18 @@ window.__ModuleLoader__.load({
         openForgePanel = panel;
         panel.setAttribute('data-forge-panel', '1');
         positionPanel(panel);
+        // Single execution entry: Alt+E / composer Optimize. Remove the panel's
+        // duplicate retry (it used the stale last-submitted snapshot).
+        for (const button of panel.querySelectorAll('button.dsh-po-btn')) {
+          const text = (button.textContent || '').trim();
+          const title = (button.getAttribute('title') || '').trim();
+          if (text === '重新优化' || text === 'Re-optimize' || text === '重试' || text === 'Retry'
+            || title.startsWith('重新运行优化') || title.startsWith('Re-runs optimization')) {
+            button.setAttribute('data-forge-removed', '1');
+            button.style.display = 'none';
+            button.tabIndex = -1;
+          }
+        }
         for (const child of panel.children) {
           if (child === bar) continue;
           if (child.querySelector && child.querySelector('pre')) child.setAttribute('data-forge-body', '1');
@@ -2068,7 +2095,6 @@ window.__ModuleLoader__.load({
               button.setAttribute('data-forge-mode', mode);
               bar.appendChild(button);
             }
-            bar.appendChild(makeButton('换思路', '换一种结构重写（Alt+R）：不沿用上一版结构', () => runOptimizerRetry(true)));
           }
           panel.appendChild(bar);
         }
@@ -2077,21 +2103,47 @@ window.__ModuleLoader__.load({
       const observer = typeof MutationObserver === 'function' ? new MutationObserver(ensureBar) : null;
       if (observer) observer.observe(document.body, { subtree: true, childList: true, characterData: true });
       const onForgeKeyDown = (event) => {
-        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
         if (!document.querySelector('button.dsh-po-opt')) return;
-        const code = event.code || '';
-        let mode = '';
-        if (code === 'Digit1' || code === 'Numpad1') mode = 'standard';
-        else if (code === 'Digit2' || code === 'Numpad2') mode = 'discovery';
-        else if (code === 'Digit3' || code === 'Numpad3') mode = 'audit';
-        if (mode) { swallowKey(event); setForgeMode(mode); return; }
-        if ((code === 'KeyR' || event.key.toLowerCase() === 'r') && optimizerPanelAction('retry')) {
-          swallowKey(event); runOptimizerRetry(true); return;
+        const alt = event.altKey || (typeof event.getModifierState === 'function' && event.getModifierState('Alt'));
+        if (!alt || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+        const code = String(event.code || '');
+        const match = /^(?:Digit|Numpad)([1-4])$/.exec(code);
+        let digit = match ? match[1] : '';
+        if (!digit && /^[1-4]$/.test(String(event.key || ''))) digit = String(event.key);
+        if (!digit) {
+          const keyCode = Number(event.keyCode || event.which || 0);
+          if (keyCode >= 49 && keyCode <= 52) digit = String(keyCode - 48);
+        }
+        const modeByDigit = { '1': 'standard', '2': 'discovery', '3': 'audit', '4': 'rethink' };
+        if (digit && modeByDigit[digit]) {
+          swallowKey(event);
+          setForgeMode(modeByDigit[digit]);
+          return;
         }
         if (code === 'Enter' && optimizerPanelAction('replace')) {
-          swallowKey(event); runOptimizerReplace();
+          swallowKey(event);
+          runOptimizerReplace();
         }
       };
+      const onForgeChooseIdea = (event) => {
+        const detail = event && event.detail;
+        const idea = String(detail && typeof detail === 'object' ? detail.text : detail || '').trim();
+        if (!idea) return;
+        const target = lastGeneratingForgeMode in FORGE_MODE_LABELS && lastGeneratingForgeMode !== 'rethink' ? lastGeneratingForgeMode : 'discovery';
+        setForgeMode(target, false);
+        forgeOneShotIdea = idea.slice(0, 4000);
+        forgeOneShotStrategy = 'fresh';
+        const optimize = document.querySelector('button.dsh-po-opt');
+        if (!optimize || optimize.disabled) {
+          forgeOneShotIdea = null;
+          forgeOneShotStrategy = null;
+          toast('当前无法按此思路优化，请确认输入框有草稿且未在优化中');
+          return;
+        }
+        toast('按所选思路，用「' + FORGE_MODE_LABELS[target] + '」生成优化稿');
+        optimize.click();
+      };
+      window.addEventListener('dsh-forge-choose-idea', onForgeChooseIdea);
       window.addEventListener('keydown', onForgeKeyDown, true);
       const onForgeResize = () => { if (openForgePanel && openForgePanel.isConnected) positionPanel(openForgePanel); };
       window.addEventListener('resize', onForgeResize);
@@ -2102,6 +2154,8 @@ window.__ModuleLoader__.load({
         const styleNode = document.getElementById(STYLE_ID);
         if (styleNode) styleNode.remove();
         window.removeEventListener('keydown', onForgeKeyDown, true);
+        window.removeEventListener('dsh-forge-choose-idea', onForgeChooseIdea);
+        forgeOneShotIdea = null;
         window.removeEventListener('resize', onForgeResize);
         openForgePanel = null;
         if (refreshForgeModeBar === updateBar) refreshForgeModeBar = () => {};
@@ -2138,16 +2192,6 @@ window.__ModuleLoader__.load({
       }
       button.click();
     }
-    function runOptimizerRetry(rethink = true) {
-      const button = optimizerPanelAction('retry');
-      if (!button || button.disabled) {
-        toast('当前没有可重新优化的提示词面板');
-        return;
-      }
-      if (rethink) forgeOneShotStrategy = 'rethink';
-      button.click();
-    }
-
     function runQuickAsk() {
       const panel = document.querySelector('[data-dsh-sidechat]');
       if (panel !== null && panel.getAttribute('data-open') === 'true') {
@@ -3072,16 +3116,8 @@ window.__ModuleLoader__.load({
           available: () => optimizerPanelAction('replace') !== null,
         },
         {
-          id: 'quick-keys.promptOptimizerRetry',
-          label: '提示词优化：重新优化',
-          aliases: ['quick-keys', 'prompt optimizer', 're-optimize', 'retry'],
-          code: 'KeyR',
-          run: runOptimizerRetry,
-          available: () => optimizerPanelAction('retry') !== null,
-        },
-        {
           id: 'quick-keys.forgeModeStandard',
-          label: '提示词优化模式：标准',
+          label: '提示词优化模式：标准优化',
           aliases: ['quick-keys', 'prompt forge', 'standard'],
           code: 'Digit1',
           run: () => setForgeMode('standard'),
@@ -3097,10 +3133,18 @@ window.__ModuleLoader__.load({
         },
         {
           id: 'quick-keys.forgeModeAudit',
-          label: '提示词优化模式：高风险审查',
-          aliases: ['quick-keys', 'prompt forge', 'audit', 'high risk'],
+          label: '提示词优化模式：风险控制',
+          aliases: ['quick-keys', 'prompt forge', 'audit', 'risk control'],
           code: 'Digit3',
           run: () => setForgeMode('audit'),
+          available: () => document.querySelector('button.dsh-po-opt') !== null,
+        },
+        {
+          id: 'quick-keys.forgeModeRethink',
+          label: '提示词优化模式：换思路',
+          aliases: ['quick-keys', 'prompt forge', 'rethink', 'ideas'],
+          code: 'Digit4',
+          run: () => setForgeMode('rethink'),
           available: () => document.querySelector('button.dsh-po-opt') !== null,
         },
         {

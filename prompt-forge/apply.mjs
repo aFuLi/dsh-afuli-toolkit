@@ -32,9 +32,9 @@ const replaceOnce = (oldText, newText) => {
 };
 if (!src.includes(marker)) {
   replaceOnce('import Schema from "@deepseek-ai/schemastery";', 'import Schema from "@deepseek-ai/schemastery";\nimport { buildForgeSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js');
-  replaceOnce('      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const route = await resolveRoute', '      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const forgeReq = normalizeForgeRequest(body, "discovery");\n      const forgeMode = forgeReq.forgeMode;\n      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const route = await resolveRoute');
+  replaceOnce('      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const route = await resolveRoute', '      const mode = cfg.mode === "fast" ? "fast" : "full";\n      const forgeReq = normalizeForgeRequest(body, "discovery");\n      const forgeMode = forgeReq.forgeMode;\n      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const forgeIdeaRaw = asOptionalString(body.forgeIdea);\n      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;\n      const route = await resolveRoute');
   replaceOnce('      const maxTokens = cfg.autoMaxTokens === false ? cfg.maxTokens : Math.min(32768, Math.max(cfg.maxTokens, Math.ceil(estimateTokens(text) * (mode === "fast" ? 1.5 : 2))));', '      const maxTokens = cfg.autoMaxTokens === false ? cfg.maxTokens : Math.min(32768, Math.max(cfg.maxTokens, Math.ceil(estimateTokens(text) * (forgeMode === "standard" ? 1.8 : forgeStrategy === "rethink" ? 3.4 : 3.0))));');
-  replaceOnce('      const system = buildSystemPrompt(language, mode, context?.length ? "intent" : "template");', '      const system = buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous));');
+  replaceOnce('      const system = buildSystemPrompt(language, mode, context?.length ? "intent" : "template");', '      const system = buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea);');
   replaceOnce('              temperature: cfg.temperature ?? 0.2,', '              temperature: forgeTemperature(forgeMode, forgeStrategy, cfg.temperature),');
   console.log('Prompt Forge core applied');
 }
@@ -51,6 +51,11 @@ if (!src.includes(projectMarker)) {
   replaceOnce(messageAnchor, projectCode + messageAnchor);
   replaceOnce('        content: [{ type: "text", text: buildUserPayload(text, language, context, previous) }],', '        content: [{ type: "text", text: forgeUserText }],');
   console.log('Prompt Forge project-context applied');
+}
+if (!src.includes('body.forgeIdea')) {
+  replaceOnce('      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;', '      const forgeStrategy = forgeReq.strategy === "auto" ? (body.previous ? "continue" : "fresh") : forgeReq.strategy;\n      const forgeIdeaRaw = asOptionalString(body.forgeIdea);\n      const forgeIdea = forgeIdeaRaw ? forgeIdeaRaw.slice(0, 4000) : undefined;');
+  replaceOnce('buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous))', 'buildForgeSystemPrompt(language, forgeMode, forgeStrategy, Boolean(previous), forgeIdea)');
+  console.log('Prompt Forge selected-idea host input applied');
 }
 fs.writeFileSync(index, src, 'utf8');
 console.log('Prompt Forge ready in', pkg);
@@ -151,5 +156,74 @@ if (fs.existsSync(clientPath)) {
     );
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge analysis Markdown rendering applied');
+  }
+  if (!client.includes('data-forge-ideas')) {
+    const ideasHelpers = [
+      'function forgeParseIdeas(source) {',
+      '  const raw = String(source ?? "").trim();',
+      '  if (!raw) return [];',
+      '  const lines = raw.split(/\\r?\\n/);',
+      '  const ideas = [];',
+      '  let current = null;',
+      '  const heading = (line) => {',
+      '    const trimmed = line.trim();',
+      '    const match = /^(?:#{1,4}\\s*|\\*\\*\\s*)(?:思路|方向|方案)\\s*[0-9一二三四五六七八九十]+\\s*[：:、.\\-]?\\s*(.*?)(?:\\*\\*)?\\s*$/.exec(trimmed);',
+      '    return match ? (match[1].trim() || "换思路方向") : null;',
+      '  };',
+      '  for (const line of lines) {',
+      '    const title = heading(line);',
+      '    if (title !== null) {',
+      '      if (current) ideas.push(current);',
+      '      current = { title, body: line };',
+      '    } else if (current) {',
+      '      current.body += "\\n" + line;',
+      '    }',
+      '  }',
+      '  if (current) ideas.push(current);',
+      '  if (ideas.length === 0) ideas.push({ title: "换思路建议", body: raw });',
+      '  return ideas;',
+      '}',
+      'function ForgeIdeas({ text }) {',
+      '  const ideas = forgeParseIdeas(text);',
+      '  const children = [',
+      '    (0, import_jsx_runtime3.jsx)("div", { style: { ...styles.sectionTitle, cursor: "default", marginBottom: 6 }, children: "选择一条思路，再点击生成优化稿；这里只提供方向，不是可直接替换的优化稿。" }, "hint")',
+      '  ];',
+      '  ideas.forEach((idea, index) => {',
+      '    children.push((0, import_jsx_runtime3.jsxs)("div", { "data-forge-idea": String(index), style: { border: "1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.28))", borderRadius: 8, padding: "8px 10px", marginTop: 7, background: "var(--dsw-alias-bg-layer-3, transparent)" }, children: [',
+      '      (0, import_jsx_runtime3.jsx)("pre", { style: { ...styles.pre, whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 }, children: idea.body }),',
+      '      (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", type: "button", "data-forge-choose-idea": String(index), style: { ...styles.actionBtn, ...styles.primaryBtn, marginTop: 7 }, onClick: () => window.dispatchEvent(new CustomEvent("dsh-forge-choose-idea", { detail: { text: idea.body, title: idea.title } })), children: "按此思路优化" })',
+      '    ] }, String(index)));',
+      '  });',
+      '  return (0, import_jsx_runtime3.jsx)("div", { "data-forge-ideas": "1", children });',
+      '}',
+      ''
+    ].join('\n');
+    replaceClient('function createResultDock(controller) {', ideasHelpers + 'function createResultDock(controller) {');
+    replaceClient(
+      'const [editedOptimized, setEditedOptimized] = (0, import_react3.useState)(null);',
+      'const [editedOptimized, setEditedOptimized] = (0, import_react3.useState)(null);\n    const [forgeResultMode, setForgeResultMode] = (0, import_react3.useState)("discovery");'
+    );
+    replaceClient(
+      '      if (state.status === "done" && state.result) setEditedOptimized(state.result.optimized);\n      else if (state.status === "loading") setEditedOptimized(null);',
+      '      if (state.status === "done" && state.result) { setEditedOptimized(state.result.optimized); setForgeResultMode(window.__dshForgeLastRequestMode || "discovery"); }\n      else if (state.status === "loading") setEditedOptimized(null);'
+    );
+    replaceClient(
+      '    const onReplace = () => {\n      if (!result) return;\n      const nextDraft = state.last?.prefix ? `${state.last.prefix} ${currentOptimized}` : currentOptimized;',
+      '    const onReplace = () => {\n      if (!result || forgeResultMode === "rethink") return;\n      const nextDraft = state.last?.prefix ? `${state.last.prefix} ${currentOptimized}` : currentOptimized;'
+    );
+    replaceClient(
+      'onClick: onReplace, children: t("panel.replace")',
+      'disabled: forgeResultMode === "rethink", onClick: onReplace, children: t("panel.replace")'
+    );
+    replaceClient(
+      'style: { ...styles.sectionTitle, cursor: "default" }, children: t("panel.optimized")',
+      'style: { ...styles.sectionTitle, cursor: "default" }, children: forgeResultMode === "rethink" ? "换思路 · 选择方向" : t("panel.optimized")'
+    );
+    replaceClient(
+      '/* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: styles.optimizedBox, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("textarea", { className: "dsh-po-edit"',
+      'forgeResultMode === "rethink" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeIdeas, { text: currentOptimized }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: styles.optimizedBox, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("textarea", { className: "dsh-po-edit"'
+    );
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge rethink ideas UI applied');
   }
 }
