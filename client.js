@@ -983,6 +983,35 @@ window.__ModuleLoader__.load({
     let speechRemote = null;
     let disposed = false;
     let spaceReleasePending = false;
+    let domCaretSyncFrame = null;
+
+    function scheduleDomCaretCollapse() {
+      try {
+        if (domCaretSyncFrame !== null) window.cancelAnimationFrame(domCaretSyncFrame);
+        domCaretSyncFrame = window.requestAnimationFrame(() => {
+          domCaretSyncFrame = null;
+          try {
+            const input = composerInput();
+            if (!input || document.activeElement !== input) return;
+            const selection = window.getSelection();
+            if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+            const anchor = selection.anchorNode;
+            const focus = selection.focusNode;
+            if (!anchor || !focus || !input.contains(anchor) || !input.contains(focus)) return;
+            // inputActions.insertText already leaves Lexical's selection collapsed
+            // at the insertion end (verified by noteRecordingInsertion). If the
+            // browser DOM still holds a non-collapsed range, the first next key
+            // would replace that selected text (looks like overwrite mode).
+            // Collapse only the stale DOM range to the same focus endpoint.
+            const range = document.createRange();
+            range.setStart(focus, selection.focusOffset);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          } catch { /* selection reconciliation is best effort */ }
+        });
+      } catch { /* requestAnimationFrame unavailable */ }
+    }
 
     function noteRecordingInsertion(before, text, after) {
       try {
@@ -1014,6 +1043,9 @@ window.__ModuleLoader__.load({
           recordingInsertions = { valid: false };
           recordingInsertedText = '';
         }
+        // Only reached when projection confirms the insertion caret is collapsed
+        // at the insertion end; sync a stale DOM range to that same endpoint.
+        if (recordingInsertions !== null && recordingInsertions.valid === true) scheduleDomCaretCollapse();
       } catch {
         recordingInsertions = { valid: false };
         recordingInsertedText = '';
@@ -4123,34 +4155,41 @@ window.__ModuleLoader__.load({
         return scroller;
       };
 
+      const docSafeSelection = (input) => input.ownerDocument.defaultView ? input.ownerDocument.defaultView.getSelection() : null;
+      const collapseToFocus = (selection, input) => {
+        try {
+          if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+          const anchor = selection.anchorNode;
+          const focus = selection.focusNode;
+          if (!anchor || !focus || !input.contains(anchor) || !input.contains(focus)) return;
+          const range = input.ownerDocument.createRange();
+          range.setStart(focus, selection.focusOffset);
+          range.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        } catch { /* stale DOM selection: leave it for Lexical to reconcile */ }
+      };
       const placeCaretAtDraftEnd = (seat) => {
         const scroller = seat.querySelector('[data-input-scroll]');
         const input = seat.querySelector('[data-composer-input]');
         if (!scroller || !input) return null;
-        const doc = input.ownerDocument;
         try {
           // Focus the real composer so Space double-tap / typing immediately targets it.
           try { input.focus({ preventScroll: true }); } catch { input.focus(); }
-          const selection = doc.defaultView ? doc.defaultView.getSelection() : null;
-          if (selection) {
-            const range = doc.createRange();
-            const walker = doc.createTreeWalker(input, 4);
-            let last = null;
-            let node = walker.nextNode();
-            while (node) {
-              if (node.nodeValue && node.nodeValue.length > 0) last = node;
-              node = walker.nextNode();
-            }
-            if (last) range.setStart(last, last.nodeValue.length);
-            else range.selectNodeContents(input);
-            range.collapse(true);
-            selection.removeAllRanges();
-            selection.addRange(range);
+          // DSH's inputActions.setDraft already calls Lexical root.selectEnd(),
+          // producing a collapsed Lexical selection at the end. Do NOT build a
+          // parallel DOM Range here: it bypasses Lexical reconciliation and can
+          // conflict with the stored selection on the first next keystroke.
+          // Only repair a stale non-collapsed DOM range left by the browser.
+          if (document.activeElement === input) {
+            const selection = docSafeSelection(input);
+            if (selection) collapseToFocus(selection, input);
           }
         } catch { /* Focus/selection best effort: still scroll to the bottom. */ }
         scroller.scrollTop = scroller.scrollHeight;
         return scroller;
       };
+
 
       const ENHANCE_BUTTON_SELECTOR = '[data-dsh-plugin="quick-prompt"][data-dsh-part="enhance"]';
       const tick = () => {
