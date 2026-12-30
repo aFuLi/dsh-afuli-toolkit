@@ -377,4 +377,20 @@ if (fs.existsSync(clientPath)) {
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge all-mode Markdown preview applied');
   }
+  if (!client.includes('applied && applied.text === currentOptimized')) {
+    // While a previous result is applied, re-optimization preserves its backup
+    // (state.applied) for Undo. A newly generated result is NOT that applied text:
+    // show Replace again so the new result can be inserted; keep Undo available
+    // in the non-applied branch to abandon it and restore the original draft.
+    replaceClient(
+      'children: applied ? /* @__PURE__ */',
+      'children: applied && applied.text === currentOptimized ? /* @__PURE__ */'
+    );
+    replaceClient(
+      '            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", type: "button", style: { ...styles.actionBtn, ...styles.primaryBtn }, disabled: forgeResultMode === "rethink", onClick: onReplace, children: t("panel.replace") }),',
+      '            applied && applied.text !== currentOptimized ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", type: "button", style: styles.actionBtn, onClick: onUndo, children: t("panel.undo") }) : null,\n            /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", type: "button", style: { ...styles.actionBtn, ...styles.primaryBtn }, disabled: forgeResultMode === "rethink", onClick: onReplace, children: t("panel.replace") }),'
+    );
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge idea-selected result Replace button restored');
+  }
 }
