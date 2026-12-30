@@ -2167,11 +2167,60 @@ window.__ModuleLoader__.load({
           setForgeMode(modeByDigit[digit]);
           return;
         }
-        if (code === 'Enter' && optimizerPanelAction('replace')) {
-          swallowKey(event);
-          runOptimizerReplace();
-        }
       };
+      // Replace-input shortcut: double-tap LEFT Alt only (no Alt+Enter).
+      // First tap is recorded on a clean left-Alt release; using Alt as a modifier
+      // or clicking in between cancels the gesture.
+      let leftAltDown = false;
+      let leftAltUsedAsModifier = false;
+      let lastLeftAltTapAt = 0;
+      const ALT_DOUBLE_MIN_MS = 40;
+      const ALT_DOUBLE_MAX_MS = 400;
+      const isLeftAltEvent = (event) => event.key === 'Alt' && (event.code === 'AltLeft' || event.location === 1);
+      const onLeftAltKeyDown = (event) => {
+        if (!isLeftAltEvent(event)) {
+          if (leftAltDown) leftAltUsedAsModifier = true;
+          return;
+        }
+        if (event.repeat) return;
+        leftAltDown = true;
+        leftAltUsedAsModifier = false;
+        // If the result panel has a usable Replace button, keep this Alt tap from
+        // opening a menu; ordinary Alt shortcuts are still handled on later keys.
+        if (optimizerPanelAction('replace')) event.preventDefault();
+      };
+      const onLeftAltKeyUp = (event) => {
+        if (!isLeftAltEvent(event)) return;
+        if (!leftAltDown) return;
+        const cleanTap = !leftAltUsedAsModifier;
+        leftAltDown = false;
+        leftAltUsedAsModifier = false;
+        if (!cleanTap) { lastLeftAltTapAt = 0; return; }
+        const now = Date.now();
+        const gap = now - lastLeftAltTapAt;
+        if (lastLeftAltTapAt > 0 && gap >= ALT_DOUBLE_MIN_MS && gap <= ALT_DOUBLE_MAX_MS) {
+          lastLeftAltTapAt = 0;
+          if (optimizerPanelAction('replace')) {
+            event.preventDefault();
+            runOptimizerReplace();
+          }
+          return;
+        }
+        lastLeftAltTapAt = now;
+      };
+      const onLeftAltPointerDown = () => {
+        if (leftAltDown) leftAltUsedAsModifier = true;
+        lastLeftAltTapAt = 0;
+      };
+      const onLeftAltBlur = () => {
+        leftAltDown = false;
+        leftAltUsedAsModifier = false;
+        lastLeftAltTapAt = 0;
+      };
+      window.addEventListener('keydown', onLeftAltKeyDown, true);
+      window.addEventListener('keyup', onLeftAltKeyUp, true);
+      window.addEventListener('pointerdown', onLeftAltPointerDown, true);
+      window.addEventListener('blur', onLeftAltBlur);
       const onForgeChooseIdea = (event) => {
         const detail = event && event.detail;
         const idea = String(detail && typeof detail === 'object' ? detail.text : detail || '').trim();
@@ -2206,6 +2255,10 @@ window.__ModuleLoader__.load({
         const styleNode = document.getElementById(STYLE_ID);
         if (styleNode) styleNode.remove();
         window.removeEventListener('keydown', onForgeKeyDown, true);
+        window.removeEventListener('keydown', onLeftAltKeyDown, true);
+        window.removeEventListener('keyup', onLeftAltKeyUp, true);
+        window.removeEventListener('pointerdown', onLeftAltPointerDown, true);
+        window.removeEventListener('blur', onLeftAltBlur);
         window.removeEventListener('dsh-forge-choose-idea', onForgeChooseIdea);
         forgeOneShotIdea = null;
         window.removeEventListener('resize', onForgeResize);
@@ -2857,6 +2910,37 @@ window.__ModuleLoader__.load({
       applyMdTocPrefs(toc);
     }
 
+    function setupQuickTocAutoCollapse() {
+      if (typeof document === 'undefined') return () => {};
+      const collapse = (panel) => {
+        const selectors = [
+          'button[title="收起"]', 'button[title="Collapse"]',
+          'button[title="收起幕布"]', 'button[title="Close the sheet"]',
+        ];
+        for (const selector of selectors) {
+          const button = panel.querySelector(selector);
+          if (button && !button.disabled) { button.click(); return true; }
+        }
+        try {
+          panel.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+          }));
+          return true;
+        } catch { return false; }
+      };
+      const onPointerDown = (event) => {
+        const panel = document.querySelector('[data-dqt-panel]');
+        if (!panel || !panel.isConnected) return;
+        const target = event.target;
+        if (!(target instanceof Node) || panel.contains(target)) return;
+        // Menus, pinned hover cards and the sheet grip belong to the outline UI.
+        if (target instanceof Element && target.closest('[data-dqt-menu], [data-dqt-sheet-grip], [data-dqt-pinned]')) return;
+        collapse(panel);
+      };
+      document.addEventListener('pointerdown', onPointerDown, true);
+      return () => document.removeEventListener('pointerdown', onPointerDown, true);
+    }
+
     function setupMarkdownToc() {
       ensureMdTocStyle();
       mdTocPrefs = loadMdTocPrefs();
@@ -3159,14 +3243,6 @@ window.__ModuleLoader__.load({
           aliases: ['quick-keys', 'markdown toc', 'markdown outline'],
           code: 'KeyT',
           run: toggleMarkdownToc,
-        },
-        {
-          id: 'quick-keys.promptOptimizerReplace',
-          label: '提示词优化：替换输入框',
-          aliases: ['quick-keys', 'prompt optimizer', 'replace input'],
-          code: 'Enter',
-          run: runOptimizerReplace,
-          available: () => optimizerPanelAction('replace') !== null,
         },
         {
           id: 'quick-keys.forgeModeStandard',
@@ -4583,6 +4659,7 @@ window.__ModuleLoader__.load({
   ctx.effect(() => setupReplyReadingPosition(ctx), 'quick-keys: reply reading position');
   ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer');
       ctx.effect(() => setupMarkdownToc(), 'quick-keys: markdown toc');
+      ctx.effect(() => setupQuickTocAutoCollapse(), 'quick-keys: quick toc auto collapse on outside click');
       ctx.effect(() => setupMiddleClickExternalLinks(), 'quick-keys: middle-click external links');
       ctx.effect(() => setupMiddleClickFileLinks(ctx), 'quick-keys: middle-click file links');
       ctx.effect(() => setupCompletionSound(ctx), 'quick-keys: completion sound');

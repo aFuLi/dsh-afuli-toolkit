@@ -350,4 +350,31 @@ if (fs.existsSync(clientPath)) {
     fs.writeFileSync(clientPath, client, 'utf8');
     console.log('Prompt Forge idea Markdown and original-draft preservation applied');
   }
+  if (!client.includes('data-forge-optimized-preview')) {
+    const optimizedHelpers = [
+      'function ForgeOptimizedDraft({ text, onChange }) {',
+      '  const [showSource, setShowSource] = (0, import_react3.useState)(false);',
+      '  const editorStyle = { ...styles.pre, display: "block", width: "100%", height: "22vh", maxHeight: "28vh", minHeight: "120px", overflowY: "auto", overflowX: "hidden", resize: "vertical", border: "1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.28))", borderRadius: 7, outline: "none", background: "var(--dsw-alias-bg-layer-3, transparent)", padding: "6px 8px", color: "inherit", fontSize: "inherit", lineHeight: 1.55, fontFamily: "inherit", boxSizing: "border-box" };',
+      '  return (0, import_jsx_runtime3.jsxs)("div", { style: styles.optimizedBox, "data-forge-optimized-preview-box": "1", children: [',
+      '    !showSource ? (0, import_jsx_runtime3.jsx)("div", { "data-forge-optimized-preview": "1", "data-forge-analysis-markdown": "1", children: (0, import_jsx_runtime3.jsx)(ForgeAnalysisMarkdown, { text }) }, "preview") : null,',
+      '    showSource ? (0, import_jsx_runtime3.jsx)("textarea", { className: "dsh-po-edit", "data-forge-result-editor": "1", "aria-label": "可编辑的优化稿（Markdown 原文）", spellCheck: false, value: text, onChange: (event) => onChange(event.target.value), style: editorStyle }, "editor") : null,',
+      '    (0, import_jsx_runtime3.jsx)("div", { style: { display: "flex", justifyContent: "flex-end", marginTop: 6 }, children: (0, import_jsx_runtime3.jsx)("button", { className: "dsh-po-btn", type: "button", "data-forge-toggle-source": "1", style: styles.actionBtn, onClick: () => setShowSource((value) => !value), children: showSource ? "完成编辑并预览" : "编辑 Markdown 原文" }) }, "toggle")',
+      '  ] });',
+      '}',
+      ''
+    ].join('\n');
+    replaceClient('function createResultDock(controller) {', optimizedHelpers + 'function createResultDock(controller) {');
+    const startMarker = 'forgeResultMode === "rethink" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeIdeas, { text: currentOptimized }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { style: styles.optimizedBox, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("textarea", { className: "dsh-po-edit"';
+    const endMarker = '}) }),';
+    const startAt = client.indexOf(startMarker);
+    const endAt = client.indexOf(endMarker, startAt);
+    if (startAt < 0 || endAt < 0) {
+      console.error('Client optimized Markdown preview target not found');
+      process.exit(1);
+    }
+    const replacement = 'forgeResultMode === "rethink" ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeIdeas, { text: currentOptimized }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(ForgeOptimizedDraft, { text: currentOptimized, onChange: setEditedOptimized }),';
+    client = client.slice(0, startAt) + replacement + client.slice(endAt + endMarker.length);
+    fs.writeFileSync(clientPath, client, 'utf8');
+    console.log('Prompt Forge all-mode Markdown preview applied');
+  }
 }
