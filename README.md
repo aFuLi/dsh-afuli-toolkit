@@ -8,7 +8,7 @@
 ## 合并后的安装与旧版本清理（v0.4.34 起）
 
 - **唯一维护仓库是 `aFuLi/dsh-afuli-toolkit`。** `dsh-quick-ask-fixed` 已归档，不再是并行的维护仓库；它的 Quick Ask 源码、样式和许可证已迁入本仓库的 `quick-ask/`，并由根目录 `build.mjs` 内嵌到工具包单一的 `client.js`。旧仓库的 `v0.1.2` release 只作历史保留，不应再安装或继续更新。
-- **新电脑**：只安装 `dsh-afuli-toolkit@0.4.34`（另按「依赖」安装官方语音 Bundle、`@y1x1n/dsh-prompt-optimizer@0.7.0` 等仍属外部的组件）。**不要安装**独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys` 或 `dsh-voice-autoenhance`；Quick Ask、连续语音、快捷键和回复图片查看都已在 toolkit 内。
+- **新电脑**：只安装 `dsh-afuli-toolkit@0.4.35`（另按「依赖」安装官方语音 Bundle、`@y1x1n/dsh-prompt-optimizer@0.7.0` 等仍属外部的组件）。**不要安装**独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys` 或 `dsh-voice-autoenhance`；Quick Ask、连续语音、快捷键和回复图片查看都已在 toolkit 内。
 - **已装旧版本的电脑，先清理再升级**：
   1. 先按完整指令备份 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`。
   2. 在 DSH 的插件管理器 /「插件」界面中，停用并移除下面这些已被合并的独立旧包（任意旧版本都适用；当前仓库对应的最后独立版本分别是 Quick Ask 0.1.2 / 0.1.1、quick-keys 0.32.4、voice-autoenhance 0.4.10）：
@@ -17,10 +17,31 @@
      - `dsh-quick-keys`（此前单独安装的本地插件）
      - `dsh-voice-autoenhance`（此前单独安装的本地插件）
      - 若列表里还有更早的 `dsh-quick-prompt`，也一并停用/移除（旧的优化入口，已由 Prompt Optimizer + 仓库 Prompt Forge 补丁取代）
-  3. 再安装或**原地更新** `dsh-afuli-toolkit` 到 `0.4.34`。同名的旧 toolkit 应升级/替换，不要同时保留两个目录来源；也不要再额外装一遍 quick-ask。若曾手工把上述旧包写入 `cordis.patch.yml` 的 `insert` 行，移除对应的旧行，只保留一份 toolkit；通过插件管理器安装时不要自行再插 toolkit 的重复行。
+  3. 再安装或**原地更新** `dsh-afuli-toolkit` 到 `0.4.35`。同名的旧 toolkit 应升级/替换，不要同时保留两个目录来源；也不要再额外装一遍 quick-ask。若曾手工把上述旧包写入 `cordis.patch.yml` 的 `insert` 行，移除对应的旧行，只保留一份 toolkit；通过插件管理器安装时不要自行再插 toolkit 的重复行。
   4. **不要移除 `@y1x1n/dsh-prompt-optimizer@0.7.0`。** 它不是已并入 toolkit 的旧优化插件，仍是 Prompt Forge 必需的基础插件；如果版本较旧，更新到 `0.7.0` 后按 Prompt Forge 节重新运行 `prompt-forge/apply.mjs`。`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all`、`dsh-quick-toc` 也仍是外部社区插件，不属于本次合并。
   5. 重载/重启 DSH，在「插件」中确认只剩一份 `dsh-afuli-toolkit`，且独立的 quick-ask、quick-keys、voice-autoenhance 旧项不再启用；再按「六、验证并报告」检查 `Alt+S`、`Alt+M`、图片查看和 Prompt Forge。
 - **为什么必须清理**：toolkit 现在自带 Quick Ask 客户端，快捷键、语音和图片查看也都与独立 quick-keys / voice-autoenhance 使用同一套 DOM、事件和监听器；继续保留独立包会造成重复注册、快捷键争抢或界面重复。Quick Ask 内置有挂载保护，但不能把它当作保留旧独立包的替代方案。
+
+### Prompt Forge 补丁应用步骤（optimizer 先保持禁用）
+
+1. 在插件管理器中安装 `@y1x1n/dsh-prompt-optimizer@0.7.0`，但**先保持禁用**；确认版本和实际目录，不要在准备补丁时重装 optimizer 覆盖 `lib`。`prompt-forge/apply.mjs` 只修改该包的文件，不会替用户改变插件启用状态。
+2. **先做备份目录。** 建议每次执行单独建立 `C:\Users\<用户名>\.dsh\backups\dsh-afuli-toolkit\<YYYYMMDD-HHmmss>\`，并把 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`，以及 optimizer 的 `lib\index.js`、`lib\client.js` 复制进去（更稳妥可保存整个 optimizer 目录）。这就是下文回滚时使用的「备份目录」。`apply.mjs` 自身还会在当前 optimizer 的 `lib` 下保留 `index.js.forge-original`、`client.js.forge-original` 两个兜底副本（首次需要时生成，之后不覆盖），它们不能替代备份目录里的 profile 文件和整个目录备份。
+3. 用 Node 运行仓库里的补丁脚本，参数是**已安装 optimizer 的包目录**，不是 toolkit 目录：
+   ```powershell
+   node <toolkit仓库>\prompt-forge\apply.mjs <profile目录>\node_modules\@y1x1n\dsh-prompt-optimizer
+   ```
+   例如 profile 目录应类似 `C:\Users\<用户名>\.dsh\profiles\desktop`，请以实际 profile 为准。成功时退出码应为 0，输出依次包含 `Prompt Forge core applied`、`Prompt Forge project-context applied`、`Prompt Forge ready in ...`，以及客户端各阶段 `... client applied` / `... UI applied` 等并最终 `Prompt Forge idea-selected result Replace button restored`。
+4. 成功后也不要自动启用。先向用户报告脚本结果、改动文件、备份目录和优化器仍禁用的状态，**得到用户明确确认后再在插件管理器启用 optimizer 并重载/重启**；随后验证 `Alt+E` 能打开 Prompt Forge、四模式可用。`0.4.35` 起脚本在新装的未打补丁 optimizer 0.7.0 上已完整跑通。
+
+### 已知失败情形与处理
+
+- **失败输出**：旧脚本会先打印 `Prompt Forge core applied`，随后以退出码 1 报：
+  `Patch target not found: import { buildForgeSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; ...`。
+- **原因（0.4.35 已修复）**：core 阶段把原始导入改成了包含 `buildForgeReviewSystemPrompt` 的四函数导入；旧版 project-context 阶段却仍查找未包含审核函数的三函数导入串，所以在未打补丁的 optimizer 上必然匹配失败。`0.4.35` 只把 project-context 的匹配串同步为四函数导入；没有改补丁语义或无关模块。
+- **失败后的残留状态**：`lib/forge-prompt.js`、`lib/forge-project-context.js` 已从 toolkit 复制到 optimizer；`lib/index.js.forge-original` 已生成；`lib/index.js` 尚未写回，仍与备份/`.forge-original` 哈希一致；`lib/client.js` 完全未打补丁（此时通常还没有 `client.js.forge-original`）；脚本不修改插件管理器状态，因此先前禁用的 optimizer 仍保持禁用，toolkit 自身的启用状态也不应因补丁失败而自动改变。
+- **保持禁用，勿急着启用**：看到上述错误时不要启用 optimizer，也不要手工删改一半的 patch 来试图“先跑起来”；保留备份目录与 `.forge-original`。
+- **可重跑**：升级 toolkit 到 `0.4.35` 或取得修复后的 `apply.mjs` 后，用相同命令重跑即可。不需要删除已复制的 `forge-*.js`、已有的 `index.js.forge-original` 或已生成的备份；修复后的脚本会从仍等于原版的 `lib/index.js` 重新应用，随后才写回 Host 并继续给 `lib/client.js` 打补丁。脚本对已成功打过补丁的目录再次执行也保持幂等。若再次出现 `Patch target not found` 或其他 client 错误，立即停止，保持 optimizer 禁用并按下述回滚，不要把“退出码 0”以外的状态报告为成功。
+- **回滚方式（备份目录）**：先确认 optimizer 保持禁用。把备份目录中原始的 optimizer `lib/index.js`、`lib/client.js` 复制回原目录（也可以用脚本生成的对应 `.forge-original` 兜底）；若原本没有这两个新文件，删除本次添加的 `lib/forge-prompt.js`、`lib/forge-project-context.js`；再从备份目录恢复 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`（若曾改动）。更稳妥时直接用备份目录里的整个 optimizer 副本替换。重载/重启后 optimizer 应仍禁用；**只有在用户再次确认后**才重新启用或尝试下一次修复。若脚本是在成功写完 Host 后、client 阶段才异常，目录会处于“Host 已改、客户端未完整”的中间态，必须按此备份回滚后再重试，不能直接启用。
 
 > **其他电脑更新提示词（直接复制）：**
 >
@@ -66,7 +87,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：按上方「合并后的安装与旧版本清理」先移除被合并的独立旧包，再更新 `dsh-afuli-toolkit` 到 0.4.34，并按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），按需下载本地 Qwen3-ASR 作为回退；不需要重写已有桌面偏好。
+- 旧电脑升级：按上方「合并后的安装与旧版本清理」先移除被合并的独立旧包，再更新 `dsh-afuli-toolkit` 到 0.4.35，并按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），按需下载本地 Qwen3-ASR 作为回退；不需要重写已有桌面偏好。
 - `@y1x1n/dsh-prompt-optimizer@0.7.0`：仍是独立且必需的基础插件，提供结果面板与近期会话上下文输入层；安装后按下方 Prompt Forge 节运行 `prompt-forge/apply.mjs` 启用四模式、可编辑优化稿、浮窗、原文备份和按需审核。**不要因为合并而卸载它。** `dsh-quick-toc` 仍是外部对话大纲插件；Quick Ask、连续语音、快捷键和图片查看已内置在 toolkit，不再单独依赖 `dsh-quick-ask`。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
@@ -75,7 +96,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：先在插件管理器中停用/移除独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-voice-autoenhance`、`dsh-quick-keys` 旧包，再升级或重新 `git pull`/安装 `dsh-afuli-toolkit` 到 0.4.34；不要和 toolkit 同时启用这些旧包，否则会重复注册。已有的单个 `dsh-afuli-toolkit` 配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：先在插件管理器中停用/移除独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-voice-autoenhance`、`dsh-quick-keys` 旧包，再升级或重新 `git pull`/安装 `dsh-afuli-toolkit` 到 0.4.35；不要和 toolkit 同时启用这些旧包，否则会重复注册。已有的单个 `dsh-afuli-toolkit` 配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -130,8 +151,8 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
 ## 仓库合并状态（v0.4.34 起）
 
 - **唯一维护仓库**：`aFuLi/dsh-afuli-toolkit`。原独立仓库 `aFuLi/dsh-quick-ask-fixed` 已于 2026-12-30 归档（GitHub 只读，保留 `v0.1.2` release 供追溯）；后续 Quick Ask 修复随 toolkit 发布，不再向旧仓库推送新版本。
-- **合并内容**：仓库 `quick-ask/src/client.js`、`quick-ask/src/style.css`、`quick-ask/LICENSE`、`quick-ask/NOTICE.md` 来自 `dsh-quick-ask-fixed@0.1.2`；根目录 `build.mjs`（`npm run build`，`npm pack` 时由 `prepack` 自动执行）把 Quick Ask 客户端和 CSS 内嵌进 toolkit 的同一个 `client.js` 工厂。工具包仍在 `apply(ctx)` 中一并装载连续语音、快捷键和 Quick Ask，只有一次 `__ModuleLoader__.load`，不需要独立 Quick Ask 插件行或包。当前 `0.4.34` 的 `client.js` 有 261805 字节（SHA-256 `CB78926049B866D32AE494F4C209407F36CD94429728F52332F580A870942C70`）；从 `quick-ask/src` 重新构建结果一致且重复构建幂等。
-- **图片查看等原有功能**：`setupImageViewer` 自 `v0.4.11` 起就在 toolkit，当前 0.4.34 构建仍注册 `ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer')`；连续语音 0.4.10、quick-keys 0.32.4、Prompt Forge 补丁和图片查看均保留，不因合并改变。
+- **合并内容**：仓库 `quick-ask/src/client.js`、`quick-ask/src/style.css`、`quick-ask/LICENSE`、`quick-ask/NOTICE.md` 来自 `dsh-quick-ask-fixed@0.1.2`；根目录 `build.mjs`（`npm run build`，`npm pack` 时由 `prepack` 自动执行）把 Quick Ask 客户端和 CSS 内嵌进 toolkit 的同一个 `client.js` 工厂。工具包仍在 `apply(ctx)` 中一并装载连续语音、快捷键和 Quick Ask，只有一次 `__ModuleLoader__.load`，不需要独立 Quick Ask 插件行或包。当前 `0.4.35` 的 `client.js`（自 0.4.34 合并 Quick Ask 后未改）有 261805 字节（SHA-256 `CB78926049B866D32AE494F4C209407F36CD94429728F52332F580A870942C70`）；从 `quick-ask/src` 重新构建结果一致且重复构建幂等。
+- **图片查看等原有功能**：`setupImageViewer` 自 `v0.4.11` 起就在 toolkit，当前 0.4.35 构建仍注册 `ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer')`；连续语音 0.4.10、quick-keys 0.32.4、Prompt Forge 补丁和图片查看均保留，不因合并改变。
 - **Quick Ask 上游未采纳 fork**：2026-12-30 核对，上游 `Volta-ln/dsh-quick-ask` 的 `main` 仍为 2026-09-13 的 `fd0bbe4671574d875d42af6f7dacbedd66ce45b8`，`package.json` 仍是 `dsh-quick-ask@0.1.1`，`src/client.js` 仍用 `fetch("/api/..."` 与 `location.origin`，不含 `__DSH_TRANSPORT__`、`streamBaseUrl` 或 `createWebSocket`；没有 tag、release、PR 或 issue，npm 最新仍为 0.1.1。因此 transport 修复随 toolkit 内置保留，不需要也不应再单独安装上游或 fork。
 - **旧安装处理**：旧电脑可能仍装着独立 `dsh-quick-ask-fixed`、上游 `dsh-quick-ask`（部分机器曾手工覆盖 `lib/client.js`）、`dsh-quick-keys` 或 `dsh-voice-autoenhance`。请按上方「合并后的安装与旧版本清理」在插件管理器中移除/停用它们后再升级 toolkit；不要只做原地覆盖而留下两个插件入口。`@y1x1n/dsh-prompt-optimizer@0.7.0`、`dsh-quick-toc`、`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all` 仍为外部依赖，不能按旧包清理。
 
@@ -170,7 +191,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
    - dsh-quick-toc@0.10.15
    - 注意：`@ryuu-64/dsh-find-all@0.1.26` 的版本声明只覆盖到 DSH 0.3.0-rc.2；如果当前机器是 0.3.0-rc.3，它会被拒绝。豁免只是跳过版本检查，不保证完全兼容，最坏可能导致插件报错或崩溃；用户已在当前机器接受这一风险。可以先检查上游有没有支持 rc.3 的新版本；若同是 0.3.0-rc.3 且没有更新，可设置 `@ryuu-64/dsh-find-all@0.1.26` 对 `0.3.0-rc.3` 的版本豁免并确认已加载。
 3. 合并后的唯一工具包（Quick Ask 已内嵌，不再另装 fork）：
-   - dsh-afuli-toolkit@0.4.34
+   - dsh-afuli-toolkit@0.4.35
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：连续语音输入（优先 DeepSeek 云端 ASR；本地 Qwen3-ASR 0.6B 与 SenseVoice 依次回退；本地术语纠正、在当前光标位置插入、录音中 Esc 取消、再次 Alt+M 正常停止转写；输入框内短按 Space 输入空格、长按约 300 毫秒开始录音、失焦提前停录后锁存 Space 抑制直到松开、双击 Space 以 70–350 毫秒间隔发送且不预留空格；口述“斜杠/正斜杠”直接输出 `/`；语音修订模式默认关闭；语音插入后同步折叠残留 DOM 选区避免首次输入覆盖）、Alt+E/S/O/T/M/V/P/A 快捷键、Prompt Forge 四模式（Alt+1/2/3/4）浮窗优化、可编辑优化稿、原文备份与撤回、切换模式自动基于原文重跑、换思路仅列方向并可选用生成、审核按钮按需生成 Markdown 审核、只读项目背景、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、右侧栏 Markdown 预览目录、中键外部/本地文件链接与交付文件卡片打开、可配置的对话完成提示音、提问锚定（流式锁定与完成兜底，主动切入运行中会话走原生）、回复图片增强查看、**内嵌 Quick Ask 侧边快速提问（原 dsh-quick-ask-fixed）**；并关闭 quote 默认逐条回应。
 4. **旧电脑先移除被合并的独立旧包**：在插件管理器 /「插件」界面停用并移除 `dsh-quick-ask-fixed`（0.1.2 及旧版）、`dsh-quick-ask`（上游 0.1.1 或手工覆盖版）、`dsh-quick-keys`、`dsh-voice-autoenhance`；如仍有 `dsh-quick-prompt` 也移除。不要移除 `@y1x1n/dsh-prompt-optimizer@0.7.0`（仍是必需的外部基础插件）。新电脑不要安装这些旧包。
@@ -330,7 +351,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 
 六、验证并报告
 
-- 检查插件版本和启用状态：`dsh-afuli-toolkit@0.4.34` 已启用；不要安装 dsh-session-delete / dsh-pet；独立 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys`、`dsh-voice-autoenhance` 都应已停用/移除，不能与合并后的 toolkit 同时启用。`@y1x1n/dsh-prompt-optimizer@0.7.0` 应保留并已应用 `prompt-forge/apply.mjs`。
+- 检查插件版本和启用状态：`dsh-afuli-toolkit@0.4.35` 已启用；不要安装 dsh-session-delete / dsh-pet；独立 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys`、`dsh-voice-autoenhance` 都应已停用/移除，不能与合并后的 toolkit 同时启用。`@y1x1n/dsh-prompt-optimizer@0.7.0` 应保留并已应用 `prompt-forge/apply.mjs`。
 - 在「设置 → 快捷键」确认：
   - Alt+M 连续语音
   - Alt+E Prompt Forge 优化（唯一执行入口）
@@ -352,7 +373,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 打开多个右侧栏标签和/或左侧栏全局页面，按 Ctrl+Alt+Shift+W，确认右侧栏全部内容标签关闭并收起、左侧栏全局页面也回到当前对话；Ctrl+W 的当前页关闭行为不受影响。
 - 打开一个 Markdown 文件预览，确认左侧有目录列，点击目录标题能直接跳转；点右上角的收起按钮或按 Alt+T 可折叠成小箭头，再按 Alt+T 可展开，拖动目录右边缘可调宽度。
 - 用 `Alt+O` 打开对话大纲（目录）后，点击对话消息区、输入框或浮窗等其他区域，大纲应自动收起，且被点击的对话区域仍正常响应；点击目录内部条目或搜索框不应触发自动收起。全宽幕布也应同样在点击外部时收起。
-- 在只启用 `dsh-afuli-toolkit@0.4.34`（不再安装独立 Quick Ask）的 profile 中刷新/重载，按 `Alt+S` 或点击右缘快速提问按钮，应能打开内嵌的 Quick Ask 面板；发送小问题应能通过 DSH runtime transport 连接并返回，关闭/再开正常。
+- 在只启用 `dsh-afuli-toolkit@0.4.35`（不再安装独立 Quick Ask）的 profile 中刷新/重载，按 `Alt+S` 或点击右缘快速提问按钮，应能打开内嵌的 Quick Ask 面板；发送小问题应能通过 DSH runtime transport 连接并返回，关闭/再开正常。
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
 - 在输出里用鼠标中键点一个本地文件链接，或点一个交付文件卡片（图片/Word/Excel/PDF 等，如 .png/.docx/.xlsx，副标题显示「在侧边栏预览」），确认用系统默认软件打开；普通左键仍应在侧边栏预览，交付卡片右侧的应用按钮/菜单仍可正常打开。
 - 让助手回复多张图片（或一条 Markdown 中连续放多张图片），左键点击其中一张打开增强查看层：滚轮或 + / − 应能缩放，放大后拖动可平移，双击在 100%/200% 间切换，0 恢复适应窗口；用 ↑/↓ 或 ←/→（或工具栏上一张/下一张）能切换同一会话中的图片，Esc 或点击背景关闭。右键菜单和拖动图片的原有行为不应被破坏；回复中带交付文件卡片时，卡片里的文件图标和右侧应用图标不应出现在上一张/下一张列表里，也不应被查看层拦截。只显示当前已加载的回复图片，未加载的旧历史图片需先在会话中向上滚动加载后才进入列表。

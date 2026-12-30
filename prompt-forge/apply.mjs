@@ -40,7 +40,7 @@ if (!src.includes(marker)) {
 }
 const projectMarker = 'forge-project-context.js';
 if (!src.includes(projectMarker)) {
-  const importLine = 'import { buildForgeSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js';
+  const importLine = 'import { buildForgeSystemPrompt, buildForgeReviewSystemPrompt, normalizeForgeRequest, forgeTemperature } from "./forge-prompt.js"; // prompt-forge/forge-prompt.js';
   replaceOnce(importLine, importLine + '\nimport { collectForgeProjectContext, formatForgeProjectContext } from "./forge-project-context.js"; // forge-project-context.js');
   const messageAnchor = '      const message = {\n        id: `prompt-optimizer-${crypto.randomUUID()}`,';
   const projectCode = `      const forgeProject = body.forgeProjectContext === false ? undefined : await collectForgeProjectContext(ctx, sessionId).catch(() => undefined);
