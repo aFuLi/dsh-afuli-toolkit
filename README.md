@@ -22,6 +22,21 @@
   5. 重载/重启 DSH，在「插件」中确认只剩一份 `dsh-afuli-toolkit`，且独立的 quick-ask、quick-keys、voice-autoenhance 旧项不再启用；再按「六、验证并报告」检查 `Alt+S`、`Alt+M`、图片查看和 Prompt Forge。
 - **为什么必须清理**：toolkit 现在自带 Quick Ask 客户端，快捷键、语音和图片查看也都与独立 quick-keys / voice-autoenhance 使用同一套 DOM、事件和监听器；继续保留独立包会造成重复注册、快捷键争抢或界面重复。Quick Ask 内置有挂载保护，但不能把它当作保留旧独立包的替代方案。
 
+### 旧配置覆盖与升级迁移（不会自动清掉）
+
+1. 升级前把当前 README 的原说明、profile 的 `package.json` / `pnpm-lock.yaml` / `cordis.patch.yml` / `compatibility.json`、`keybindings.json`、桌面偏好文件和 optimizer 的 `lib/index.js` / `lib/client.js` 放入上方备份目录；旧独立插件目录也先复制备份。上面的 `node .\prompt-forge\apply.mjs` 备份规则同样适用。
+2. 旧版 `localStorage` 是“有值就覆盖代码默认”，不会因升级插件或更换 toolkit 自动回到默认。要让旧电脑与本机完全一致：
+   - `dsh-quick-keys:completion-sound:v1`：设为本机值 `{"enabled":true,"sound":"chime","volume":100}`；只装新版不改设置会得到代码默认音量60。
+   - `dsh-quick-keys:markdown-toc:prefs:v1`：设为 `{"width":171,"collapsed":true}`，或在 Markdown 预览中拖到171px并折叠；默认200px/展开。
+   - `quick-keys.promptForge.mode`：设为 `discovery`，或在浮窗模式条点「需求发现」（`Alt+2` 若被系统热键占用，鼠标点击同样有效）；旧的 `standard`/`audit`/`rethink` 会继续保持。`quick-keys.workspace.lastGroupedView: workspace-tree` 只是“切回分组视图”的记忆，愿意的话也写回。
+   - `dsh-voice-continuous:config`：逐字段对照上面列出的本机完整 JSON；旧值不会被统一重写（仅代码明确支持的旧版本字段会自动迁移）。`dsh-voice-continuous:corrections:v1`：用下面收录的42条实际词表替换/合并并先备份；只装新版本不会自动获得这42条。
+   - `dsh-client-ui-quote:v1:config`：逐项对齐上面列出的8个值；若旧机是不同设置，在当前 Quote 设置中恢复回默认（`minChars:1 / maxQuoteChars:4000 / replyByDefault:false / attribution:true / highlight:true / keepHighlight:false / sideChatBackend:native / language:auto`），或备份后移除该键让其回到默认。
+   - `dsh-quick-toc.dock.v2` 设 `left`，`dsh-quick-toc.panelY.v1` 若要复现本机位置可设 `2.6666717529296875`；其它 `dsh-quick-toc.*` 覆盖项如存在且不想保留，需在插件设置界面恢复默认或在备份后清除对应键。`dsh-quick-toc.readPos.v1` 是个人阅读记忆，不要求复制。
+   - DSH Desktop 的 `keybindings.json` 用户覆盖会保留：确保 `settings.open` 为 `Ctrl+Alt+Shift+S`，并让 `page.close` 保持 toolkit 自动解绑后的 `null`；不要把旧覆盖或整份 keybindings 盲目复制回来。
+3. `.dsh\desktop-preferences.json` 按字段合并；`.dsh\desktop-preferences-extra.json` 与本机对齐为 `{"appIcon":"classic","hostStartupTimeout":120,"topbarRestart":true,"experienceProgram":false}`；`desktop-theme.json` 写 `{"desktop":"system"}`；`desktop-locale.json` 保持 `{"desktop":"zh"}`。不要复制 `desktop-window-state.json` 或两个 `desktop-next.*.patch.json`。
+4. `@ryuu-64/dsh-find-all@0.1.26` 的豁免只保留当前必需的 `"@ryuu-64/dsh-find-all@0.1.26": ["0.3.0-rc.3"]`；旧的 `compatibility.json` 条目不要整份复制。
+5. 浏览器中的账号、市场同步、WebDAV、会话、草稿、阅读历史和会话 ID 等数据不属于可移植配置，**不复制、不清空、不纳入本 README 的迁移范围**；账号/API 凭据也不要写入 README 或从另一台机器复制，应该在本机重新登录。
+
 ### Prompt Forge 补丁应用步骤（optimizer 先保持禁用）
 
 1. 在插件管理器中安装 `@y1x1n/dsh-prompt-optimizer@0.7.0`，但**先保持禁用**；确认版本和实际目录，不要在准备补丁时重装 optimizer 覆盖 `lib`。`prompt-forge/apply.mjs` 只修改该包的文件，不会替用户改变插件启用状态。
@@ -68,18 +83,18 @@
   - `Alt+V`：左侧工作区视图在“按工作区 / 按工作区树”和“单列表”之间切换（只在工作区浏览器可见时生效）
   - `Alt+P`：展开/收起当前会话所在项目（若键盘焦点在项目行上则操作该行）
   - `Alt+A`：全部项目展开/收起（单列表和按工作区、按工作区树都适用；树模式逐层展开）
-  - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。新增工作区快捷键的 Web 默认绑定为 `Ctrl+Alt+V/P/A`。
+  - Web 端前三个快捷工具仍使用原来的 `Ctrl+Alt+E/S/U`，语音使用 `Ctrl+Alt+M`；`Alt+T` 只在桌面端设默认绑定，Web 端不设默认键。三个工作区快捷键 `Alt+V/P/A` 目前也只有桌面端默认绑定，Web 端没有默认绑定，需要时请在快捷键设置中自行指定。
 - **`Ctrl+W` 关闭侧边页面**：先在当前设备把 DSH 默认的 `page.close`（Ctrl+W）解绑，再把本插件的关闭命令绑定到 `Ctrl+W`。按下时优先关闭左侧栏打开的设置、插件市场等全局页面；否则关闭右侧栏当前标签；没有可关闭页面时不关闭窗口。
 - **`Ctrl+Alt+Shift+W` 关闭所有页面**：关闭右侧栏当前会话的全部内容标签并收起侧栏（保留“开始”引导页），同时退出左侧栏打开的全局页面，回到当前对话；不会关闭窗口或删除对话。旧版 `Ctrl+Alt+W` 会与微信的全局快捷键冲突，v0.3.2 起改为 `Ctrl+Alt+Shift+W`；升级后会自动替换旧绑定。
-- **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。
+- **Markdown 预览目录**：在右侧栏预览 Markdown 时，内容区左侧出现 VS Code 风格目录列，按标题级别缩进；点击标题直接设置滚动位置，即时跳转、不做平滑滚动。目录列右上角 `‹` 或 `Alt+T` 可收起；收起后只占 18px 宽、无竖向文字，只在顶部保留一个淡色 `›` 可展开。拖动右边缘可调整宽度（120–420px，键盘聚焦后可用左右方向键调整），折叠和宽度会记住；下级缩进为 8px，字体 11px，标题单行省略不换行。文档分页加载或切换文件后目录自动更新。**本机当前持久化值为 `dsh-quick-keys:markdown-toc:prefs:v1 = {"width":171,"collapsed":true}`；代码默认是宽度200、展开。** 全新安装后请实际把目录拖到171px并折叠，旧电脑若已有不同值需在界面调整或重置该键；它只是可选的界面偏好，不改变 Markdown 目录功能。
 - **中键打开外部文字链接**：在输出内容里用鼠标中键点击 `http(s)` 文字链接，会阻止 Chromium 的中键自动滚动，并通过 `window.open(..., '_blank', 'noopener,noreferrer')` 的既有路径交给系统默认浏览器（桌面端由 Electron 主进程处理）。左键仍按“链接打开方式”设置，非链接区域的中键自动滚动不受影响。
 - **中键打开本地文件链接和交付卡片**：在输出内容里用鼠标中键点击本地 Markdown 文件链接、文件按钮，或交付文件卡片（图片、Word、Excel、PDF 等，副标题显示「在侧边栏预览」的卡片），会阻止中键自动滚动，并用 `remote.desktopFiles.open({ path })` 交给操作系统默认软件；相对路径会按当前会话解析。左键仍然在侧边栏预览，失败时会提示。卡片右侧的原生打开/应用菜单保持原样。
-- **对话大纲自动收起（v0.4.32 起）**：`dsh-quick-toc` 的对话大纲展开后，鼠标点击面板外的对话区其他位置会自动收起；点击目录内部、目录菜单/悬浮卡片或幕布握持处不会误收起。停靠面板与全宽幕布都支持。
+- **对话大纲自动收起（v0.4.32 起）**：`dsh-quick-toc` 的对话大纲展开后，鼠标点击面板外的对话区其他位置会自动收起；点击目录内部、目录菜单/悬浮卡片或幕布握持处不会误收起。停靠面板与全宽幕布都支持。**本机记住的 dsh-quick-toc 偏好**：`dsh-quick-toc.dock.v2 = left`（默认），`dsh-quick-toc.panelY.v1 = 2.6666717529296875`（拖拽后的位置，非默认）；其它 `panelW/panelH/levels/density/accent/glass/glassStrength/sheetHeight/zoom/sheetZoom/handle/fuzzy/hover/lang/remember/autoLoad/debug` 未在 localStorage 存覆盖值，采用插件默认。`dsh-quick-toc.readPos.v1` 是逐会话阅读位置，不属于需要复制的功能配置。
 - **回复图片增强查看（v0.4.11 起，v0.4.12 修正；已包含在仓库工具包 v0.4.11 以后所有版本）**：左键点击回复里的真正图片按钮会打开增强查看层，支持滚轮或按钮缩放（25%–800%）、拖动平移、双击 100%/200%、适应窗口，以及同一会话内上一张/下一张（工具栏或 ↑↓←→）。`Esc` 或点击空白背景关闭；右键菜单与原生拖动保持不变。交付文件卡片及其应用图标/动作按钮、工具行里的图标不会被当作图片收录或拦截。图库只包含当前已渲染在会话 DOM 中的图片；未加载的历史图片需先向上滚动加载。
 - **提问锚定 / 流式回复锁定用户提问顶部（v0.4.15 起，v0.4.17 修正）**：会话开始生成后先正常跟随输出；当本轮用户提问即将被顶出视口顶部时，立即将它对齐到对话区顶部并锁定。后续文字继续在下方生成，屏幕不再自动上移，回复结束时不再额外跳转。新回复开始时会等待本轮新的用户消息行出现，不会在第二轮误锁上一轮提问位置。如果点进一个后台已经开始回复的会话，本轮不触发提问锚定，也不在完成时补跳，交给 DSH 原生跟随/滚动。短回复不足一屏不锁定；用户一旦滚轮、触摸、拖动或点击就取消锁定。观察基于运行状态、DOM 变化和尺寸/滚动事件，只在实际生成时每帧最多检查一次，不使用轮询定时器。切走期间后台完成的回复在切回时仍对齐该轮提问顶部一次；普通切回保留 DSH 原生阅读位置。**v0.4.29 修复**：插件在回复过程中热重载/页面初始化时不再把当前会话误标为 native-only；即使错过流式监听，完成时仍走原有稳定等待与兜底对齐，回复完成后回到本轮提问顶部。主动从其他会话点进一个已在回复的会话仍按 native-only 处理。
 - **上下文感知的提示词优化（v0.4.15 起，采用社区插件）**：使用 `@y1x1n/dsh-prompt-optimizer@0.7.0` 的结果面板/最近会话上下文输入层，再由仓库 `prompt-forge/` 扩展为四模式、可编辑优化稿、浮窗、原文备份与按需审核。默认读取最近会话（用户消息优先，≤8 条/1600 字符，可关闭），并结合只读项目背景；旧的 `dsh-quick-prompt` 已移除。`Alt+E` / 输入框「优化」只在点击时调用模型；连按两下左 Alt 替换编辑后的优化稿，`Alt+R` 与 `Alt+Enter` 均已取消，`Esc` 取消/关闭。优化不会自动发送；详细交互见下方「提示词优化器 Prompt Forge」。
-- **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。
-- **Quote 默认逐条回应关闭**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。
+- **对话完成提示音**：默认开启；当前对话运行状态从进行中变为完成时播放一次内置的 Web Audio 提示音。**设置 → 通用 → 交互 → 对话完成提示音** 可以开关、选择音色（清脆双音 / 圆润铃音 / 柔和双音 / 短促单音）、调音量和点“试听”；设置保存在本机 `localStorage`（`dsh-quick-keys:completion-sound:v1`），不跨设备同步。 **本机实际保存值为 `{"enabled":true,"sound":"chime","volume":100}`（开启、清脆双音、音量100）；代码默认音量是60，所以全新安装后必须把音量调到100，旧电脑若以前改过音量也要核对。**
+- **Quote 默认逐条回应关闭与其它参数**：不再把 `replyByDefault` 设为 `true`；v0.2.0 首次运行会一次性把它改为 `false` 并写入 localStorage 标记，之后不覆盖用户手动设置。本机实际持久化的 `dsh-client-ui-quote:v1:config` 为 `minChars:1`、`maxQuoteChars:4000`、`replyByDefault:false`、`attribution:true`、`highlight:true`、`keepHighlight:false`、`sideChatBackend:"native"`、`language:"auto"`，均等于当前版本默认值。全新安装默认即可一致；旧机若改过这些值，升级不会自动重置，应在 Quote 设置中逐项恢复或在备份后清理该配置键。
 
 ## 依赖
 
@@ -88,8 +103,9 @@
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
 - 旧电脑升级：按上方「合并后的安装与旧版本清理」先移除被合并的独立旧包，再更新 `dsh-afuli-toolkit` 到 0.4.36，并按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），按需下载本地 Qwen3-ASR 作为回退；不需要重写已有桌面偏好。
-- `@y1x1n/dsh-prompt-optimizer@0.7.0`：仍是独立且必需的基础插件，提供结果面板与近期会话上下文输入层；安装后按下方 Prompt Forge 节运行 `prompt-forge/apply.mjs` 启用四模式、可编辑优化稿、浮窗、原文备份和按需审核。**不要因为合并而卸载它。** `dsh-quick-toc` 仍是外部对话大纲插件；Quick Ask、连续语音、快捷键和图片查看已内置在 toolkit，不再单独依赖 `dsh-quick-ask`。
+- `@y1x1n/dsh-prompt-optimizer@0.7.0`：仍是独立且必需的基础插件，提供结果面板与近期会话上下文输入层；安装后按下方 Prompt Forge 节运行 `prompt-forge/apply.mjs` 启用四模式、可编辑优化稿、浮窗、原文备份和按需审核。**不要因为合并而卸载它。** `dsh-quick-toc` 仍是外部对话大纲插件；Quick Ask、连续语音、快捷键和图片查看已内置在 toolkit，不再单独依赖 `dsh-quick-ask`。 `dsh-schedule-secretary` 是本机单独安装的可选个人工具，不属于 toolkit，也不影响其余功能；本机通过本地 `link:` 接入个人维护目录，本 README 不记录个人绝对路径，新电脑请自行取得该工具或跳过。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
+- **`@ryuu-64/dsh-find-all@0.1.26` 的兼容豁免**：本机在 DSH 0.3.0-rc.3 上实际带着 `compatibility.json` 条目 `"@ryuu-64/dsh-find-all@0.1.26": ["0.3.0-rc.3"]`；旧版本条目不需复制。新电脑若安装时因版本声明被拒绝，在插件管理器提供兼容性豁免的界面添加这一条并重载（或先备份原文件，只合并这一条）；否则 `Ctrl+F` / 全局查找插件不会加载。
 - DSH NEXT 桌面端；当前以 DSH `0.3.0-rc.3` / NEXT `2.0.29-next` 为兼容基准。
 
 ## 安装
@@ -119,17 +135,69 @@ quick-keys.closeAllPages      Ctrl+Alt+Shift+W
 voice-autoenhance.toggle      Alt+M
 ```
 
-`page.close` 的 Ctrl+W 会被本插件主动解绑，并在本机 `keybindings.json` 中保留；卸载插件后该解绑仍会保留，需要的话可在快捷键设置里手动恢复。
+`page.close` 的 Ctrl+W 会被本插件主动解绑，并在本机 `keybindings.json` 中保留；卸载插件后该解绑仍会保留，需要的话可在快捷键设置里手动恢复。设置页里 `quick-keys.enhance` 的显示名是「增强当前提示词」，它实际指向当前的 Prompt Forge 优化入口。
+
+**本机另有一项手工改键**：把 DSH 的 `settings.open` 设为 `Ctrl+Alt+Shift+S`（`KeyS` + `control,alt,shift`），避免占用本插件使用的 `Alt+S`。它不在 toolkit 的自动注册代码里；全新安装须在「设置 → 快捷键 → 打开设置」重新指定，升级已有 profile 时保留这项用户改键，不能只恢复默认。`keybindings.json` 还记录 `page.close:null`、`quick-keys.closeSidePage`（`KeyW` + `primary`）和 `quick-keys.closeAllPages`（`KeyW` + `primary,alt,shift`）；Windows 的 `primary` 即 Ctrl。
 
 Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快捷键。桥接层要求字母事件自身仍带真实的 `altKey`/`ctrlKey`（或同时带修饰键的 AltGraph 事件）；如果右 Alt 的 keyup 因远程控制、输入法切换或窗口切换丢失，下一次普通 M/S 的 keydown 会自动清除残留状态并按普通字母输入，不会误触发录音或侧边提问。
 
-语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`，默认：目标 25 秒后等待至少 1.0 秒停顿再切、最迟 35 秒强制切、2 次重试、`spaceHoldMs: 300`、双击 Space 间隔 70–350 毫秒发送。旧版 30 秒目标 / 1.5 秒停顿 / 700 毫秒停顿和 500 毫秒长按配置会自动迁移，`minChunkSeconds` 不再使用。语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
+语音分片配置保存在浏览器 `localStorage` 的 `dsh-voice-continuous:config`。本机实际完整值为 `{"chunkSeconds":25,"maxChunkSeconds":35,"silenceMs":1000,"silenceThreshold":0.01,"maxRetries":2,"language":"auto","revisionMode":false,"spaceHoldMs":300,"spaceHoldVersion":2,"chunkCapVersion":2,"segmentationVersion":3}`；即目标 25 秒后等待至少 1.0 秒停顿再切、静音阈值 `0.01`、最迟 35 秒强制切、2 次重试、录音语言 `auto`、修订模式关闭、长按 300ms、双击 Space 间隔 70–350 毫秒发送（后三个版本字段是迁移标记，不是用户参数）。旧机已有不同配置时安装不会清掉，须在设置/调试接口改为这些值或备份后清理配置键；旧版每块秒数等值会按代码迁移规则迁移。旧版 30 秒目标 / 1.5 秒停顿 / 700 毫秒停顿和 500 毫秒长按配置会自动迁移，`minChunkSeconds` 不再使用。
+
+**本机自定义语音纠正词表（42 条，按用户明确授权明文收录）**：以下就是浏览器 `localStorage` 键 `dsh-voice-continuous:corrections:v1` 的实际值。它独立于内置术语表，也不会因重装/升级被清空或覆盖。新电脑要获得相同纠正行为，需在目标 profile 的 DSH origin 下写入这个键（先备份原值）；旧电脑应先导出原词表再合并/替换。此清单包含个人/公司专名，仅因你明确确认才写入本仓库 README，请勿另发到公开场合。
+
+```json
+[
+  {"wrong": "胡海佳", "correct": "胡凯佳"},
+  {"wrong": "A一通", "correct": "叶益聪"},
+  {"wrong": "振华星云", "correct": "振华新云"},
+  {"wrong": "工益新材", "correct": "国银新材"},
+  {"wrong": "工音信台", "correct": "国银新材"},
+  {"wrong": "mate pilot", "correct": "MatPilot"},
+  {"wrong": "Mate pilot", "correct": "MatPilot"},
+  {"wrong": "MCPA", "correct": "MCP"},
+  {"wrong": "MCC", "correct": "MLCC"},
+  {"wrong": "储能电机质陶瓷", "correct": "储能介质陶瓷"},
+  {"wrong": "不能电介质陶瓷", "correct": "储能介质陶瓷"},
+  {"wrong": "微波级陶瓷", "correct": "微波介质陶瓷"},
+  {"wrong": "MCC 精细粉体", "correct": "MLCC 精细粉体"},
+  {"wrong": "宽金带半导体", "correct": "宽禁带半导体"},
+  {"wrong": "宽进来半导体", "correct": "宽禁带半导体"},
+  {"wrong": "界灭热管理", "correct": "界面热管理"},
+  {"wrong": "辐射智能涂料", "correct": "辐射制冷涂料"},
+  {"wrong": "物能仓储", "correct": "物流仓储"},
+  {"wrong": "自主事业平台", "correct": "自主实验平台"},
+  {"wrong": "自实平台", "correct": "自主实验平台"},
+  {"wrong": "智人体", "correct": "智能体"},
+  {"wrong": "多智人体系统", "correct": "多智能体系统"},
+  {"wrong": "多智人体框架", "correct": "多智能体框架"},
+  {"wrong": "数据管系", "correct": "数据管道"},
+  {"wrong": "狩猎句化", "correct": "收敛规划"},
+  {"wrong": "可验任性", "correct": "技术可验证性"},
+  {"wrong": "持续付会", "correct": "持续付费"},
+  {"wrong": "DC哈尼斯", "correct": "DSH"},
+  {"wrong": "dhoney", "correct": "DSH"},
+  {"wrong": "特别栏", "correct": "侧边栏"},
+  {"wrong": "MG文档", "correct": "Markdown 文档"},
+  {"wrong": "快捷界", "correct": "快捷键"},
+  {"wrong": "findall", "correct": "find-all"},
+  {"wrong": "烦盗尔", "correct": "find-all"},
+  {"wrong": "pick talk", "correct": "quick-toc"},
+  {"wrong": "two kit", "correct": "toolkit"},
+  {"wrong": "geit", "correct": "GitHub"},
+  {"wrong": "fo号壳", "correct": "fork"},
+  {"wrong": "fok", "correct": "fork"},
+  {"wrong": "contrl", "correct": "Ctrl"},
+  {"wrong": "conttrol", "correct": "Ctrl"},
+  {"wrong": "cttrol", "correct": "Ctrl"}
+]
+```
+语音插件的运行状态可通过 `window.__dshVoiceContinuous.getState()` 查看。额外术语映射保存在 `dsh-voice-continuous:corrections:v1`，格式为 `[["错误写法","正确写法"]]` 或 `{"replacements":[{"wrong":"错误写法","correct":"正确写法"}]}`；与内置表合并，按最长错误串优先替换。
 
 ## 提示词优化器 Prompt Forge
 
 - 在社区 `@y1x1n/dsh-prompt-optimizer@0.7.0` 之上，用仓库 `prompt-forge/` 替换 Host 元提示词，并给客户端补上可编辑优化稿、浮窗布局、模式条、原文备份和按需审核。元提示词可编辑修改，修改后重跑 `apply.mjs` 即可。
 - **唯一执行入口**是 `Alt+E` 或输入框原来的「优化」按钮，读取当前输入框草稿和当前所选模式。结果面板原来的「重新优化」入口已隐藏，旧的 `Alt+R` 快捷键及重试命令已取消。
-- **四种模式**由 `Alt+1/2/3/4` 或浮窗底部模式条切换：`Alt+1` 标准优化（简洁整理）；`Alt+2` 需求发现（补充优化，只挑最多 3 个关键缺口）；`Alt+3` 风险控制（最多 3 项主要风险和红线）；`Alt+4` 换思路（只给 2–3 条方向）。快捷键在 DOM 捕获阶段处理，数字键同时兼容 `code`、`key` 和 `keyCode`。
+- **四种模式**由 `Alt+1/2/3/4` 或浮窗底部模式条切换：`Alt+1` 标准优化（简洁整理）；`Alt+2` 需求发现（补充优化，只挑最多 3 个关键缺口）；`Alt+3` 风险控制（最多 3 项主要风险和红线）；`Alt+4` 换思路（只给 2–3 条方向）。快捷键在 DOM 捕获阶段处理，数字键同时兼容 `code`、`key` 和 `keyCode`。 **默认模式是 `discovery`（需求发现）**，在本次核对基线上本机保存值也是 `discovery`；该值会随用户切换，保存在 `quick-keys.promptForge.mode`。旧机或本次排查后若保存了其它模式，不会自动改回，需在浮窗模式条点击「需求发现」（若 `Alt+2` 被系统热键占用也可用鼠标切换）。`quick-keys.workspace.lastGroupedView = workspace-tree` 是 Alt+V 切回分组视图时使用的上次选择，属交互记忆状态。
 - **所有模式共享最终长度纪律**：总输出目标 ≤ 原稿约 1.15 倍，原稿极短时总量 ≤ 约 400 字符；非标准模式的差异是关注点、结构和取舍，不是写得更长。删除重复原意、背景复述、示例、长报告和空模板小节，但不得删除用户明确要求、关键约束或验收。生成温度下限：标准 0.25、需求发现 0.4、风险控制 0.3、换思路 0.65（用户更高配置优先）。
 - **四个模式的优化稿都渲染 Markdown（v0.4.32 起）**：标准优化、需求发现、风险控制的结果默认通过 DSH 的 Markdown 渲染显示（标题、粗体、列表、表格、行内代码等），换思路卡片和按需审核摘要也使用同一 Markdown 渲染。浮窗里的「编辑 Markdown 原文」可切换到受控文本框修改，改完点「完成编辑并预览」回到渲染视图；`复制`、`替换输入框` 和连按两下左 `Alt` 都使用当前编辑后的文本。替换后聚焦真实输入框、光标位于文本最末并滚动到底部，首次继续输入应正常插入（v0.4.30 修正了手动 DOM Range 与 Lexical 选区不同步造成的类似覆盖模式问题）。
 - **原文备份与恢复**：替换时保存最初输入框草稿；重新优化、切换模式自动重跑及再次替换都会保留最早 backup（如果输入框仍是上次替换的优化稿）。点击「撤回」恢复原文；未点击替换时输入框始终保持原文。备份在面板打开期间持续有效。v0.4.34 修复：旧结果仍处于已替换状态时，经换思路选出的新优化稿会重新显示「替换输入框」，同时保留恢复最初原文的「撤回」。
@@ -246,6 +314,9 @@ C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3
   config:
     enabled: true
 
+- id: computer-use-cua-driver-native
+  disabled: false
+
 # 仅在当前 DSH 已完成登录和引导时合并这一项；否则跳过并告诉我。
 - id: ui-settings-account
   name: "@deepseek-ai/dsh-client-ui-settings-account"
@@ -277,6 +348,12 @@ C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3
   config:
     defaultProvider: auto
     autoOrder: [ deepseek-asr, qwen3-asr-local, sensevoice-local ]
+
+# 右侧栏文档预览：保持不使用“新文件预览”
+- id: ui-sidebar-documentpreview
+  name: "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+  config:
+    newFilePreview: false
 ```
 
 四、桌面偏好
@@ -308,7 +385,15 @@ C:\Users\<用户名>\.dsh\desktop-preferences.json
 }
 
 C:\Users\<用户名>\.dsh\desktop-preferences-extra.json
-{ "appIcon": "classic" }
+{
+  "appIcon": "classic",
+  "hostStartupTimeout": 120,
+  "topbarRestart": true,
+  "experienceProgram": false
+}
+
+C:\Users\<用户名>\.dsh\desktop-theme.json
+{ "desktop": "system" }
 
 C:\Users\<用户名>\.dsh\desktop-locale.json
 { "desktop": "zh" }
@@ -393,6 +478,18 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 打开「设置 → 通用 → 交互」，确认有「语音修订模式」开关、已学习条数和“清空学习记录”按钮，并确认**默认关闭**、已学习条数为 0。手动开启后录一小段，手动把某个误识别词改成正确词并停顿约 1 秒，确认出现“已记录修订”，之后再次录到同词应自动纠正；关闭开关后手动修改不应再新增学习条目。
 - 确认新会话默认完全权限，默认模型 deepseek-flash / max。
 - 告诉我必须手动完成的步骤（例如完全退出 DSH 再启动），以及哪些验证没有完成。不要自行重启 DSH 或替换当前会话。
+
+
+## 本机配置一致性验收（2026-12-31）
+
+升级或新装完成后，按以下清单逐项验证；不要求复制会话、登录态或个人记忆数据。
+
+- **插件与依赖**：本机实际只保留 `dsh-afuli-toolkit@0.4.36` 作为承载语音/快捷键/图片查看/Quick Ask 的合包；独立的 `dsh-quick-ask@0.1.1`（含其手工修补 `lib/client.js`）、`dsh-quick-keys@0.32.4`、`dsh-voice-autoenhance@0.4.11` 应已迁移到 toolkit 并从 profile 依赖/`cordis.patch.yml` 清理；`@y1x1n/dsh-prompt-optimizer@0.7.0`（已打 Prompt Forge 补丁）、`dsh-client-ui-quote@0.14.5`、`@ryuu-64/dsh-find-all@0.1.26`、`dsh-quick-toc@0.10.15` 保留；`@ryuu-64/dsh-find-all` 的 `compatibility.json` 豁免有效。
+- **DSH 配置**：`ui-chat`、`ui-theme`、`ui-settings`、`ui-settings-account`、`permission`、`agent-default-model`、`speech-to-text`、`computer-use-cua-driver-native`、`ui-sidebar-documentpreview` 与 README 列值相同；旧 `dsh-quick-keys` / `dsh-voice-autoenhance` insert 已移除。
+- **快捷键**：设置 → 快捷键搜索 `Alt+2` 只显示 `quick-keys.forgeModeDiscovery`（需求发现）；Alt+1/3/4/E/S/O/T/M/V/P/A 与 Ctrl+W、Ctrl+Alt+Shift+W 同样存在。Windows 系统或其他软件若也注册了全局 `Alt+2`，操作系统会优先吞掉该键，应先在冲突软件中解除或把本命令改绑到别的组合；这不是配置文件被改。
+- **插件参数**：打开设置确认提示音为开启/清脆双音/音量100，Prompt Forge 默认模式为需求发现；在浏览器开发者工具（先备份）核对 `dsh-quick-keys:completion-sound:v1`、`dsh-quick-keys:markdown-toc:prefs:v1`、`quick-keys.promptForge.mode`、`dsh-voice-continuous:config` 为本机值。语音修订模式关闭且已学习条数0；额外纠正词表与上文42条一致。
+- **桌面偏好与文件**：逐字段核对上方桌面 JSON 与 `desktop-preferences.json`、`desktop-preferences-extra.json`、`desktop-theme.json`、`desktop-locale.json`；`settings.open` 的实际绑定为 `Ctrl+Alt+Shift+S`。
+- **功能抽检**：Alt+M 可连续语音；主输入框语音与问题弹窗内语音可识别并写入；Alt+S 打开内嵌 Quick Ask、Alt+O 打开大纲、Alt+T 折叠目录、图片查看器和 Prompt Forge 四模式可用（`Alt+2`若被系统热键占用就用模式条点击）。不要求为验证复制账号、会话或云端设置。
 
 ## 许可
 
