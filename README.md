@@ -8,7 +8,7 @@
 ## 合并后的安装与旧版本清理（v0.4.34 起）
 
 - **唯一维护仓库是 `aFuLi/dsh-afuli-toolkit`。** `dsh-quick-ask-fixed` 已归档，不再是并行的维护仓库；它的 Quick Ask 源码、样式和许可证已迁入本仓库的 `quick-ask/`，并由根目录 `build.mjs` 内嵌到工具包单一的 `client.js`。旧仓库的 `v0.1.2` release 只作历史保留，不应再安装或继续更新。
-- **新电脑**：只安装 `dsh-afuli-toolkit@0.4.36`（另按「依赖」安装官方语音 Bundle、`@y1x1n/dsh-prompt-optimizer@0.7.0` 等仍属外部的组件）。**不要安装**独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys` 或 `dsh-voice-autoenhance`；Quick Ask、连续语音、快捷键和回复图片查看都已在 toolkit 内。
+- **新电脑**：只安装 `dsh-afuli-toolkit@0.4.37`（另按「依赖」安装官方语音 Bundle、`@y1x1n/dsh-prompt-optimizer@0.7.0` 等仍属外部的组件）。**不要安装**独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys` 或 `dsh-voice-autoenhance`；Quick Ask、连续语音、快捷键和回复图片查看都已在 toolkit 内。
 - **已装旧版本的电脑，先清理再升级**：
   1. 先按完整指令备份 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`。
   2. 在 DSH 的插件管理器 /「插件」界面中，停用并移除下面这些已被合并的独立旧包（任意旧版本都适用；当前仓库对应的最后独立版本分别是 Quick Ask 0.1.2 / 0.1.1、quick-keys 0.32.4、voice-autoenhance 0.4.10）：
@@ -17,7 +17,7 @@
      - `dsh-quick-keys`（此前单独安装的本地插件）
      - `dsh-voice-autoenhance`（此前单独安装的本地插件）
      - 若列表里还有更早的 `dsh-quick-prompt`，也一并停用/移除（旧的优化入口，已由 Prompt Optimizer + 仓库 Prompt Forge 补丁取代）
-  3. 再安装或**原地更新** `dsh-afuli-toolkit` 到 `0.4.36`。同名的旧 toolkit 应升级/替换，不要同时保留两个目录来源；也不要再额外装一遍 quick-ask。若曾手工把上述旧包写入 `cordis.patch.yml` 的 `insert` 行，移除对应的旧行，只保留一份 toolkit；通过插件管理器安装时不要自行再插 toolkit 的重复行。
+  3. 再安装或**原地更新** `dsh-afuli-toolkit` 到 `0.4.37`。同名的旧 toolkit 应升级/替换，不要同时保留两个目录来源；也不要再额外装一遍 quick-ask。若曾手工把上述旧包写入 `cordis.patch.yml` 的 `insert` 行，移除对应的旧行，只保留一份 toolkit；通过插件管理器安装时不要自行再插 toolkit 的重复行。
   4. **不要移除 `@y1x1n/dsh-prompt-optimizer@0.7.0`。** 它不是已并入 toolkit 的旧优化插件，仍是 Prompt Forge 必需的基础插件；如果版本较旧，更新到 `0.7.0` 后按 Prompt Forge 节重新运行 `prompt-forge/apply.mjs`。`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all`、`dsh-quick-toc` 也仍是外部社区插件，不属于本次合并。
   5. 重载/重启 DSH，在「插件」中确认只剩一份 `dsh-afuli-toolkit`，且独立的 quick-ask、quick-keys、voice-autoenhance 旧项不再启用；再按「六、验证并报告」检查 `Alt+S`、`Alt+M`、图片查看和 Prompt Forge。
 - **为什么必须清理**：toolkit 现在自带 Quick Ask 客户端，快捷键、语音和图片查看也都与独立 quick-keys / voice-autoenhance 使用同一套 DOM、事件和监听器；继续保留独立包会造成重复注册、快捷键争抢或界面重复。Quick Ask 内置有挂载保护，但不能把它当作保留旧独立包的替代方案。
@@ -66,7 +66,7 @@
 
 ## 功能
 
-- **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。**v0.4.1 起还支持在输入框内长按 Space 说话**：按住达到 `spaceHoldMs`（v0.4.2 起默认 300 毫秒，可调 250–1500）开始录音，松开空格停止；短按 Space 仍正常输入一个空格，长按等待期间不插入空格，系统重复的 Space 被拦截，录制中失去窗口焦点会自动停止，且失焦提前停录后仍会继续吞掉按住的 Space 自动重复直到松开，避免突然连续输入空格；只在主输入框聚焦时生效。**v0.4.3 起试用双击 Space 发送（v0.4.5 调整范围）**：第一次松开到第二次松开的间隔在 70–350 毫秒之间、草稿非空且输入法不在组词时，双击直接发送当前消息；第一下短按的空格会暂存约 380 毫秒，若随即命中双击发送条件则不写入空格、直接发送草稿；若超时、未满足发送条件或两次之间夹杂其他按键/鼠标点击，则把暂存空格补写为普通空格。使用官方语音输入 Bundle 提供的 `remote.speech`；默认录到约 25 秒后，在连续至少 1.0 秒的自然停顿处切分并转写（最迟 35 秒强制收尾），结果插入当前光标位置（不再追加到末尾），不自动发送、不自动增强。录音中按 **Esc** 会取消当前录音并中止后续转写（未改动的已写入片段会撤回）；录音中再次按 **Alt+M** 或停止按钮仍是正常停止并转写。**语音修订模式默认关闭**（可在 **设置 → 通用 → 交互 → 语音修订模式** 手动开启）：开启后正常录音结束时手动修改本次转写，停顿约 1 秒就会把改动记成纠正词条；设置里可查看已学习条数或清空学习记录。升级到本版本会关闭旧的默认配置并清空此前自动学习词条，内置术语表不受影响。v0.4.10 起，语音转写写入后还会校正残留的非折叠 DOM 选区，避免人工修改刚输入文本时首次输入出现覆盖式替换。 **v0.4.11（toolkit 0.4.36）起，用户问题弹窗的自定义回答文本框也提供麦克风入口**：仅匹配 DSH `data-question-key` 问题卡片内的 `textarea`，复用同一套录音、分片队列、`remote.speech.transcribe` 和术语纠正；不写入主输入框、不自动提交，也不替换已有文字或有选区时的选中文本（插入到选区末端）。识别中、成功、失败、权限被拒绝、未找到设备、语音服务未就绪与浏览器不支持都会在该回答框旁显示状态；失败后按钮可再次点击重试。依赖浏览器提供 `navigator.mediaDevices.getUserMedia` 和 Web Audio（`AudioContext`），以及官方语音 Bundle 的 `remote.speech`；不支持时按钮禁用并提示改用文字输入。
+- **连续语音输入**：`Alt+M` 或输入框麦克风图标开始/停止。**v0.4.1 起还支持在输入框内长按 Space 说话**：按住达到 `spaceHoldMs`（v0.4.2 起默认 300 毫秒，可调 250–1500）开始录音，松开空格停止；短按 Space 仍正常输入一个空格，长按等待期间不插入空格，系统重复的 Space 被拦截，录制中失去窗口焦点会自动停止，且失焦提前停录后仍会继续吞掉按住的 Space 自动重复直到松开，避免突然连续输入空格；只在主输入框聚焦时生效。**v0.4.3 起试用双击 Space 发送（v0.4.5 调整范围）**：第一次松开到第二次松开的间隔在 70–350 毫秒之间、草稿非空且输入法不在组词时，双击直接发送当前消息；第一下短按的空格会暂存约 380 毫秒，若随即命中双击发送条件则不写入空格、直接发送草稿；若超时、未满足发送条件或两次之间夹杂其他按键/鼠标点击，则把暂存空格补写为普通空格。使用官方语音输入 Bundle 提供的 `remote.speech`；默认录到约 25 秒后，在连续至少 1.0 秒的自然停顿处切分并转写（最迟 35 秒强制收尾），结果插入当前光标位置（不再追加到末尾），不自动发送、不自动增强。录音中按 **Esc** 会取消当前录音并中止后续转写（未改动的已写入片段会撤回）；录音中再次按 **Alt+M** 或停止按钮仍是正常停止并转写。**语音修订模式默认关闭**（可在 **设置 → 通用 → 交互 → 语音修订模式** 手动开启）：开启后正常录音结束时手动修改本次转写，停顿约 1 秒就会把改动记成纠正词条；设置里可查看已学习条数或清空学习记录。升级到本版本会关闭旧的默认配置并清空此前自动学习词条，内置术语表不受影响。v0.4.10 起，语音转写写入后还会校正残留的非折叠 DOM 选区，避免人工修改刚输入文本时首次输入出现覆盖式替换。**v0.4.37 修复麦克风按钮（开始与停止）在 mousedown 时抢走编辑器焦点的问题：与 DSH 自带工具栏按钮一致地保留 composer/Lexical 焦点，避免点击按钮录入时 DSH 跳过 DOM 选区更新，导致之后双击英文词纠正拼写时连后面的标点和文字一起被覆盖。** **v0.4.11（toolkit 0.4.36）起，用户问题弹窗的自定义回答文本框也提供麦克风入口**：仅匹配 DSH `data-question-key` 问题卡片内的 `textarea`，复用同一套录音、分片队列、`remote.speech.transcribe` 和术语纠正；不写入主输入框、不自动提交，也不替换已有文字或有选区时的选中文本（插入到选区末端）。识别中、成功、失败、权限被拒绝、未找到设备、语音服务未就绪与浏览器不支持都会在该回答框旁显示状态；失败后按钮可再次点击重试。依赖浏览器提供 `navigator.mediaDevices.getUserMedia` 和 Web Audio（`AudioContext`），以及官方语音 Bundle 的 `remote.speech`；不支持时按钮禁用并提示改用文字输入。
 - **口述符号（v0.4.8 起，直接模式）**：目前只注册斜杠。转写文本插入前会把“斜杠”“正斜杠”替换为 `/`；未注册的“反斜杠”保持原文。直接替换也会影响正常讨论符号名称的句子，例如“斜杠这个符号”可能变成“/这个符号”。
 - **本地 Qwen3-ASR 0.6B（v0.3.0 起）**：Host 端通过官方 `speechToText.register()` 注册本地 provider `qwen3-asr-local`（显示名 `Qwen3-ASR 0.6B (INT8, CPU)`），使用官方语音 Bundle 自带的 `sherpa-onnx-node` 运行时。模型约 945 MB，需用仓库的 `scripts/install-qwen3-asr.ps1` 下载到 `C:\Users\<用户名>\.dsh\speech-to-text\qwen3-asr-0.6b\models\sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25`，不随插件包分发。本机 CPU 短样本实测约 0.20–0.44 实时因子，约为 SenseVoiceSmall 的 1/6–1/12 速度；模型缺失或插件禁用时自动回退官方 SenseVoiceSmall。v0.4.0 把 Qwen3 解码预算设为 `maxTotalLen: 1024`、`maxNewTokens: 512`，避免暂停收尾后的长分片被截断；本机实测 32.9 秒样本完整识别约 12.8 秒（RTF≈0.39），49.35 秒样本约 28.5 秒（RTF≈0.58）。
   - **当前识别顺序**：`defaultProvider: auto`、`autoOrder: [ deepseek-asr, qwen3-asr-local, sensevoice-local ]`。优先用 DeepSeek 官方云端 ASR（`/v1/tools/asr`，使用 DeepSeek 账号或 API Key，音频会上传云端并按音频时长计费，当前刊例价 0.78 元/小时、限时 5 折 0.39 元/小时）；云端不可用或额度不足时回退本地 Qwen3-ASR，再回退本地 SenseVoiceSmall。若更重视完全离线，可在 Profile 配置中把 autoOrder 改回 `[ qwen3-asr-local, sensevoice-local ]`。
@@ -102,7 +102,7 @@
 
 - 官方语音输入 Bundle：`@deepseek-ai/dsh-experimental-voice-input-bundle`，用于提供 `remote.speech` 服务和 `sherpa-onnx-node` 运行时。本插件 Host 端会向它注册本地 Qwen3-ASR provider；Bundle 自身还包含本地 SenseVoice 和（DSH 0.3 起）DeepSeek 云端 ASR。
 - 本地 Qwen3-ASR 0.6B INT8 模型（约 945 MB）与 tokenizer：运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-qwen3-asr.ps1` 下载并校验（默认走 hf-mirror，失败再试 huggingface.co）。模型缺失时本插件仍可加载，但语音会自动回退到官方 SenseVoiceSmall。
-- 旧电脑升级：按上方「合并后的安装与旧版本清理」先移除被合并的独立旧包，再更新 `dsh-afuli-toolkit` 到 0.4.36，并按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），按需下载本地 Qwen3-ASR 作为回退；不需要重写已有桌面偏好。
+- 旧电脑升级：按上方「合并后的安装与旧版本清理」先移除被合并的独立旧包，再更新 `dsh-afuli-toolkit` 到 0.4.37，并按下文完整指令合并/更新 Profile 配置（包括 DeepSeek ASR 优先和字体设置），按需下载本地 Qwen3-ASR 作为回退；不需要重写已有桌面偏好。
 - `@y1x1n/dsh-prompt-optimizer@0.7.0`：仍是独立且必需的基础插件，提供结果面板与近期会话上下文输入层；安装后按下方 Prompt Forge 节运行 `prompt-forge/apply.mjs` 启用四模式、可编辑优化稿、浮窗、原文备份和按需审核。**不要因为合并而卸载它。** `dsh-quick-toc` 仍是外部对话大纲插件；Quick Ask、连续语音、快捷键和图片查看已内置在 toolkit，不再单独依赖 `dsh-quick-ask`。 `dsh-schedule-secretary` 是本机单独安装的可选个人工具，不属于 toolkit，也不影响其余功能；本机通过本地 `link:` 接入个人维护目录，本 README 不记录个人绝对路径，新电脑请自行取得该工具或跳过。
 - `dsh-client-ui-quote`：首次运行时关闭逐条回应默认项；缺少时此迁移不生效，插件其他功能不受影响。
 - **`@ryuu-64/dsh-find-all@0.1.26` 的兼容豁免**：本机在 DSH 0.3.0-rc.3 上实际带着 `compatibility.json` 条目 `"@ryuu-64/dsh-find-all@0.1.26": ["0.3.0-rc.3"]`；旧版本条目不需复制。新电脑若安装时因版本声明被拒绝，在插件管理器提供兼容性豁免的界面添加这一条并重载（或先备份原文件，只合并这一条）；否则 `Ctrl+F` / 全局查找插件不会加载。
@@ -112,7 +112,7 @@
 
 - 在 DSH 插件市场收录后，从市场安装本插件；或
 - 克隆本仓库后，在 DSH 插件页面使用「添加插件 / Add plugin」选择目录（或让 DSH 助手用插件管理器安装该目录）。插件不需要构建，安装后重启/重载即可。
-- 旧电脑更新：先在插件管理器中停用/移除独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-voice-autoenhance`、`dsh-quick-keys` 旧包，再升级或重新 `git pull`/安装 `dsh-afuli-toolkit` 到 0.4.36；不要和 toolkit 同时启用这些旧包，否则会重复注册。已有的单个 `dsh-afuli-toolkit` 配置条目保留，不要重复插 `insert`。
+- 旧电脑更新：先在插件管理器中停用/移除独立的 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-voice-autoenhance`、`dsh-quick-keys` 旧包，再升级或重新 `git pull`/安装 `dsh-afuli-toolkit` 到 0.4.37；不要和 toolkit 同时启用这些旧包，否则会重复注册。已有的单个 `dsh-afuli-toolkit` 配置条目保留，不要重复插 `insert`。
 
 ## 使用
 
@@ -219,8 +219,8 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
 ## 仓库合并状态（v0.4.34 起）
 
 - **唯一维护仓库**：`aFuLi/dsh-afuli-toolkit`。原独立仓库 `aFuLi/dsh-quick-ask-fixed` 已于 2026-12-30 归档（GitHub 只读，保留 `v0.1.2` release 供追溯）；后续 Quick Ask 修复随 toolkit 发布，不再向旧仓库推送新版本。
-- **合并内容**：仓库 `quick-ask/src/client.js`、`quick-ask/src/style.css`、`quick-ask/LICENSE`、`quick-ask/NOTICE.md` 来自 `dsh-quick-ask-fixed@0.1.2`；根目录 `build.mjs`（`npm run build`，`npm pack` 时由 `prepack` 自动执行）把 Quick Ask 客户端和 CSS 内嵌进 toolkit 的同一个 `client.js` 工厂。工具包仍在 `apply(ctx)` 中一并装载连续语音、快捷键和 Quick Ask，只有一次 `__ModuleLoader__.load`，不需要独立 Quick Ask 插件行或包。当前 `0.4.36` 的 `client.js` 已加入用户问题弹窗的语音入口，大小为 275012 字节（SHA-256 `26991446561684812799EB0EDDA60A33C8D6EF0EB6EC96AD7849BE456D955FAF`）；Quick Ask 仍由 `quick-ask/src` 内嵌并由 `build.mjs` 刷新。
-- **图片查看等原有功能**：`setupImageViewer` 自 `v0.4.11` 起就在 toolkit，当前 0.4.36 构建仍注册 `ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer')`；连续语音 0.4.11（含问题弹窗语音入口）、quick-keys 0.32.4、Prompt Forge 补丁和图片查看均保留，不因合并改变。
+- **合并内容**：仓库 `quick-ask/src/client.js`、`quick-ask/src/style.css`、`quick-ask/LICENSE`、`quick-ask/NOTICE.md` 来自 `dsh-quick-ask-fixed@0.1.2`；根目录 `build.mjs`（`npm run build`，`npm pack` 时由 `prepack` 自动执行）把 Quick Ask 客户端和 CSS 内嵌进 toolkit 的同一个 `client.js` 工厂。工具包仍在 `apply(ctx)` 中一并装载连续语音、快捷键和 Quick Ask，只有一次 `__ModuleLoader__.load`，不需要独立 Quick Ask 插件行或包。当前 `0.4.37` 的 `client.js` 已加入用户问题弹窗的语音入口，大小为 275012 字节（SHA-256 `26991446561684812799EB0EDDA60A33C8D6EF0EB6EC96AD7849BE456D955FAF`）；Quick Ask 仍由 `quick-ask/src` 内嵌并由 `build.mjs` 刷新。
+- **图片查看等原有功能**：`setupImageViewer` 自 `v0.4.11` 起就在 toolkit，当前 0.4.37 构建仍注册 `ctx.effect(() => setupImageViewer(), 'quick-keys: reply image viewer')`；连续语音 0.4.11（含问题弹窗语音入口）、quick-keys 0.32.4、Prompt Forge 补丁和图片查看均保留，不因合并改变。
 - **Quick Ask 上游未采纳 fork**：2026-12-30 核对，上游 `Volta-ln/dsh-quick-ask` 的 `main` 仍为 2026-09-13 的 `fd0bbe4671574d875d42af6f7dacbedd66ce45b8`，`package.json` 仍是 `dsh-quick-ask@0.1.1`，`src/client.js` 仍用 `fetch("/api/..."` 与 `location.origin`，不含 `__DSH_TRANSPORT__`、`streamBaseUrl` 或 `createWebSocket`；没有 tag、release、PR 或 issue，npm 最新仍为 0.1.1。因此 transport 修复随 toolkit 内置保留，不需要也不应再单独安装上游或 fork。
 - **旧安装处理**：旧电脑可能仍装着独立 `dsh-quick-ask-fixed`、上游 `dsh-quick-ask`（部分机器曾手工覆盖 `lib/client.js`）、`dsh-quick-keys` 或 `dsh-voice-autoenhance`。请按上方「合并后的安装与旧版本清理」在插件管理器中移除/停用它们后再升级 toolkit；不要只做原地覆盖而留下两个插件入口。`@y1x1n/dsh-prompt-optimizer@0.7.0`、`dsh-quick-toc`、`dsh-client-ui-quote`、`@ryuu-64/dsh-find-all` 仍为外部依赖，不能按旧包清理。
 
@@ -259,7 +259,7 @@ Windows 右 Alt 兼容：右 Alt 按住时也会触发 `Alt+E/S/O/T/M/V/P/A` 快
    - dsh-quick-toc@0.10.15
    - 注意：`@ryuu-64/dsh-find-all@0.1.26` 的版本声明只覆盖到 DSH 0.3.0-rc.2；如果当前机器是 0.3.0-rc.3，它会被拒绝。豁免只是跳过版本检查，不保证完全兼容，最坏可能导致插件报错或崩溃；用户已在当前机器接受这一风险。可以先检查上游有没有支持 rc.3 的新版本；若同是 0.3.0-rc.3 且没有更新，可设置 `@ryuu-64/dsh-find-all@0.1.26` 对 `0.3.0-rc.3` 的版本豁免并确认已加载。
 3. 合并后的唯一工具包（Quick Ask 已内嵌，不再另装 fork）：
-   - dsh-afuli-toolkit@0.4.36
+   - dsh-afuli-toolkit@0.4.37
    - 仓库：https://github.com/aFuLi/dsh-afuli-toolkit
    - 包含：连续语音输入（优先 DeepSeek 云端 ASR；本地 Qwen3-ASR 0.6B 与 SenseVoice 依次回退；本地术语纠正、在当前光标位置插入、录音中 Esc 取消、再次 Alt+M 正常停止转写；输入框内短按 Space 输入空格、长按约 300 毫秒开始录音、失焦提前停录后锁存 Space 抑制直到松开、双击 Space 以 70–350 毫秒间隔发送且不预留空格；口述“斜杠/正斜杠”直接输出 `/`；语音修订模式默认关闭；语音插入后同步折叠残留 DOM 选区避免首次输入覆盖）、Alt+E/S/O/T/M/V/P/A 快捷键、Prompt Forge 四模式（Alt+1/2/3/4）浮窗优化、可编辑优化稿、原文备份与撤回、切换模式自动基于原文重跑、换思路仅列方向并可选用生成、审核按钮按需生成 Markdown 审核、只读项目背景、Ctrl+W 关闭当前侧边页面、Ctrl+Alt+Shift+W 关闭所有页面、右侧栏 Markdown 预览目录、中键外部/本地文件链接与交付文件卡片打开、可配置的对话完成提示音、提问锚定（流式锁定与完成兜底，主动切入运行中会话走原生）、回复图片增强查看、**内嵌 Quick Ask 侧边快速提问（原 dsh-quick-ask-fixed）**；并关闭 quote 默认逐条回应。
 4. **旧电脑先移除被合并的独立旧包**：在插件管理器 /「插件」界面停用并移除 `dsh-quick-ask-fixed`（0.1.2 及旧版）、`dsh-quick-ask`（上游 0.1.1 或手工覆盖版）、`dsh-quick-keys`、`dsh-voice-autoenhance`；如仍有 `dsh-quick-prompt` 也移除。不要移除 `@y1x1n/dsh-prompt-optimizer@0.7.0`（仍是必需的外部基础插件）。新电脑不要安装这些旧包。
@@ -436,7 +436,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 
 六、验证并报告
 
-- 检查插件版本和启用状态：`dsh-afuli-toolkit@0.4.36` 已启用；不要安装 dsh-session-delete / dsh-pet；独立 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys`、`dsh-voice-autoenhance` 都应已停用/移除，不能与合并后的 toolkit 同时启用。`@y1x1n/dsh-prompt-optimizer@0.7.0` 应保留并已应用 `prompt-forge/apply.mjs`。
+- 检查插件版本和启用状态：`dsh-afuli-toolkit@0.4.37` 已启用；不要安装 dsh-session-delete / dsh-pet；独立 `dsh-quick-ask-fixed`、`dsh-quick-ask`、`dsh-quick-keys`、`dsh-voice-autoenhance` 都应已停用/移除，不能与合并后的 toolkit 同时启用。`@y1x1n/dsh-prompt-optimizer@0.7.0` 应保留并已应用 `prompt-forge/apply.mjs`。
 - 在「设置 → 快捷键」确认：
   - Alt+M 连续语音
   - Alt+E Prompt Forge 优化（唯一执行入口）
@@ -458,7 +458,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 - 打开多个右侧栏标签和/或左侧栏全局页面，按 Ctrl+Alt+Shift+W，确认右侧栏全部内容标签关闭并收起、左侧栏全局页面也回到当前对话；Ctrl+W 的当前页关闭行为不受影响。
 - 打开一个 Markdown 文件预览，确认左侧有目录列，点击目录标题能直接跳转；点右上角的收起按钮或按 Alt+T 可折叠成小箭头，再按 Alt+T 可展开，拖动目录右边缘可调宽度。
 - 用 `Alt+O` 打开对话大纲（目录）后，点击对话消息区、输入框或浮窗等其他区域，大纲应自动收起，且被点击的对话区域仍正常响应；点击目录内部条目或搜索框不应触发自动收起。全宽幕布也应同样在点击外部时收起。
-- 在只启用 `dsh-afuli-toolkit@0.4.36`（不再安装独立 Quick Ask）的 profile 中刷新/重载，按 `Alt+S` 或点击右缘快速提问按钮，应能打开内嵌的 Quick Ask 面板；发送小问题应能通过 DSH runtime transport 连接并返回，关闭/再开正常。
+- 在只启用 `dsh-afuli-toolkit@0.4.37`（不再安装独立 Quick Ask）的 profile 中刷新/重载，按 `Alt+S` 或点击右缘快速提问按钮，应能打开内嵌的 Quick Ask 面板；发送小问题应能通过 DSH runtime transport 连接并返回，关闭/再开正常。
 - 在输出里用鼠标中键点一个 HTTP(S) 文字链接，确认用系统默认浏览器打开且不出现中键自动滚动；普通非链接区域的中键滚动仍应正常。
 - 在输出里用鼠标中键点一个本地文件链接，或点一个交付文件卡片（图片/Word/Excel/PDF 等，如 .png/.docx/.xlsx，副标题显示「在侧边栏预览」），确认用系统默认软件打开；普通左键仍应在侧边栏预览，交付卡片右侧的应用按钮/菜单仍可正常打开。
 - 让助手回复多张图片（或一条 Markdown 中连续放多张图片），左键点击其中一张打开增强查看层：滚轮或 + / − 应能缩放，放大后拖动可平移，双击在 100%/200% 间切换，0 恢复适应窗口；用 ↑/↓ 或 ←/→（或工具栏上一张/下一张）能切换同一会话中的图片，Esc 或点击背景关闭。右键菜单和拖动图片的原有行为不应被破坏；回复中带交付文件卡片时，卡片里的文件图标和右侧应用图标不应出现在上一张/下一张列表里，也不应被查看层拦截。只显示当前已加载的回复图片，未加载的旧历史图片需先在会话中向上滚动加载后才进入列表。
@@ -484,7 +484,7 @@ C:\Users\<用户名>\.dsh\desktop-locale.json
 
 升级或新装完成后，按以下清单逐项验证；不要求复制会话、登录态或个人记忆数据。
 
-- **插件与依赖**：本机实际只保留 `dsh-afuli-toolkit@0.4.36` 作为承载语音/快捷键/图片查看/Quick Ask 的合包；独立的 `dsh-quick-ask@0.1.1`（含其手工修补 `lib/client.js`）、`dsh-quick-keys@0.32.4`、`dsh-voice-autoenhance@0.4.11` 应已迁移到 toolkit 并从 profile 依赖/`cordis.patch.yml` 清理；`@y1x1n/dsh-prompt-optimizer@0.7.0`（已打 Prompt Forge 补丁）、`dsh-client-ui-quote@0.14.5`、`@ryuu-64/dsh-find-all@0.1.26`、`dsh-quick-toc@0.10.15` 保留；`@ryuu-64/dsh-find-all` 的 `compatibility.json` 豁免有效。
+- **插件与依赖**：本机实际只保留 `dsh-afuli-toolkit@0.4.37` 作为承载语音/快捷键/图片查看/Quick Ask 的合包；独立的 `dsh-quick-ask@0.1.1`（含其手工修补 `lib/client.js`）、`dsh-quick-keys@0.32.4`、`dsh-voice-autoenhance@0.4.11` 应已迁移到 toolkit 并从 profile 依赖/`cordis.patch.yml` 清理；`@y1x1n/dsh-prompt-optimizer@0.7.0`（已打 Prompt Forge 补丁）、`dsh-client-ui-quote@0.14.5`、`@ryuu-64/dsh-find-all@0.1.26`、`dsh-quick-toc@0.10.15` 保留；`@ryuu-64/dsh-find-all` 的 `compatibility.json` 豁免有效。
 - **DSH 配置**：`ui-chat`、`ui-theme`、`ui-settings`、`ui-settings-account`、`permission`、`agent-default-model`、`speech-to-text`、`computer-use-cua-driver-native`、`ui-sidebar-documentpreview` 与 README 列值相同；旧 `dsh-quick-keys` / `dsh-voice-autoenhance` insert 已移除。
 - **快捷键**：设置 → 快捷键搜索 `Alt+2` 只显示 `quick-keys.forgeModeDiscovery`（需求发现）；Alt+1/3/4/E/S/O/T/M/V/P/A 与 Ctrl+W、Ctrl+Alt+Shift+W 同样存在。Windows 系统或其他软件若也注册了全局 `Alt+2`，操作系统会优先吞掉该键，应先在冲突软件中解除或把本命令改绑到别的组合；这不是配置文件被改。
 - **插件参数**：打开设置确认提示音为开启/清脆双音/音量100，Prompt Forge 默认模式为需求发现；在浏览器开发者工具（先备份）核对 `dsh-quick-keys:completion-sound:v1`、`dsh-quick-keys:markdown-toc:prefs:v1`、`quick-keys.promptForge.mode`、`dsh-voice-continuous:config` 为本机值。语音修订模式关闭且已学习条数0；额外纠正词表与上文42条一致。

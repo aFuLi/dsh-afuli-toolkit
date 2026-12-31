@@ -772,6 +772,14 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
+      // Like DSH's native composer toolbar buttons, keep focus (and therefore
+      // Lexical's caret) in the editor when the voice button is pressed with
+      // the pointer. Otherwise the async transcription is inserted while the
+      // editor is blurred and DSH skips the DOM selection update.
+      const keepComposerFocus = (event) => {
+        if (event.button === undefined || event.button === 0) event.preventDefault();
+      };
+
       if (phase === 'idle') {
         return react.createElement(
           'button',
@@ -780,6 +788,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-vc-trigger',
             'aria-label': '开始连续语音输入',
             title: '开始连续语音输入（Alt+M）',
+            onMouseDown: keepComposerFocus,
             onClick: (event) => {
               event.preventDefault();
               toggle();
@@ -803,6 +812,7 @@ window.__ModuleLoader__.load({
               className: 'dsh-vc-stop',
               'aria-label': '停止连续语音输入',
               title: '停止连续语音输入',
+              onMouseDown: keepComposerFocus,
               onClick: (event) => {
                 event.preventDefault();
                 stopRecording();
