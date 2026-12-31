@@ -572,6 +572,17 @@ window.__ModuleLoader__.load({
         '.dsh-vc-msg{min-width:0;flex:1;color:var(--dsw-alias-label-secondary,#8a8f98);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
         '.dsh-vc-stop{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,rgba(127,127,127,.14));color:var(--dsw-alias-label-secondary,#8a8f98);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}',
         '.dsh-vc-stop:hover{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(127,127,127,.22));}',
+        '.dsh-vc-q-ui{display:flex;align-items:center;gap:4px;flex:none;min-width:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary,#8a8f98);}',
+        '.dsh-vc-q-ui[data-layout="inline"]{align-self:center;margin-left:4px;}',
+        '.dsh-vc-q-ui[data-layout="block"]{margin:4px 12px 0;justify-content:flex-end;flex-wrap:wrap;}',
+        '.dsh-vc-q-btn{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#8a8f98);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}',
+        '.dsh-vc-q-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));}',
+        '.dsh-vc-q-btn:disabled{opacity:.45;cursor:default;}',
+        '.dsh-vc-q-ui[data-mode="recording"] .dsh-vc-q-btn{background:var(--dsw-specific-selector,rgba(127,127,127,.14));}',
+        '.dsh-vc-q-status{min-width:0;max-width:260px;white-space:normal;overflow-wrap:anywhere;text-align:right;}',
+        '.dsh-vc-q-status[hidden]{display:none;}',
+        '.dsh-vc-q-ui[data-tone="error"] .dsh-vc-q-status{color:var(--dsw-alias-state-danger-primary,#d93026);}',
+        '.dsh-vc-q-ui[data-tone="success"] .dsh-vc-q-status{color:var(--dsw-alias-state-success-primary,#1f9d55);}',
         '.dsh-vc-revision-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:16px 0;border-bottom:.5px solid var(--dsw-alias-border-l2);}',
         '.dsh-vc-revision-copy{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px;}',
         '.dsh-vc-revision-title{font-size:14px;font-weight:400;line-height:22px;color:var(--dsw-alias-label-primary);}',
@@ -853,6 +864,44 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function questionVoiceSupportIssue() {
+      try {
+        const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!media || typeof media.getUserMedia !== 'function' || typeof AudioCtor !== 'function') {
+          return '当前浏览器不支持麦克风录音，请改用文字输入。';
+        }
+        if (speechRemote === null || typeof speechRemote.transcribe !== 'function') {
+          return '语音识别服务未就绪：请启用官方「语音输入」插件后重试。';
+        }
+      } catch {
+        return '当前浏览器不支持麦克风录音，请改用文字输入。';
+      }
+      return '';
+    }
+
+    function setQuestionVoiceFeedback(target, kind, text) {
+      if (target === null || target === undefined) return;
+      questionVoiceFeedback = { target, kind, text };
+      if (typeof refreshQuestionVoiceUI === 'function') refreshQuestionVoiceUI();
+    }
+
+    function voiceStartErrorMessage(error) {
+      const name = String(error && error.name ? error.name : '');
+      const raw = error && error.message ? String(error.message) : String(error || '未知错误');
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        return '无法使用麦克风：权限被拒绝。请允许麦克风权限后重试。';
+      }
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        return '未找到可用的麦克风设备，请连接麦克风后重试。';
+      }
+      if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+        return '麦克风无法启动，可能被其他应用占用，请关闭占用后重试。';
+      }
+      if (raw.includes('不支持')) return raw + '，请改用文字输入。';
+      return '麦克风启动失败：' + raw + '。请重试。';
+    }
+
     // ------------------------------------------------------------------
     // 输入框读写
     // ------------------------------------------------------------------
@@ -913,6 +962,28 @@ window.__ModuleLoader__.load({
     function insertAtCursor(text) {
       const clean = String(text || '').trim();
       if (clean === '') return true;
+
+      if (recordingTextarea !== null) {
+        const target = recordingTextarea;
+        if (!target.isConnected || target.disabled) return false;
+        try {
+          const value = readValue(target);
+          // Never replace a selected range in the question answer: collapse to
+          // its end so user-typed text is preserved. Normal users have a caret.
+          let at = value.length;
+          try {
+            if (typeof target.selectionEnd === 'number') at = target.selectionEnd;
+            else if (typeof target.selectionStart === 'number') at = target.selectionStart;
+          } catch { /* fall back to the end */ }
+          at = Math.max(0, Math.min(value.length, at));
+          setNativeValue(target, value.slice(0, at) + clean + value.slice(at));
+          const caret = at + clean.length;
+          try { target.setSelectionRange(caret, caret); } catch { /* selection best effort */ }
+          return true;
+        } catch {
+          return false;
+        }
+      }
 
       if (
         inputActions &&
@@ -984,6 +1055,9 @@ window.__ModuleLoader__.load({
     let disposed = false;
     let spaceReleasePending = false;
     let domCaretSyncFrame = null;
+    let recordingTextarea = null;
+    let questionVoiceFeedback = null;
+    let refreshQuestionVoiceUI = null;
 
     function scheduleDomCaretCollapse() {
       try {
@@ -1209,18 +1283,27 @@ window.__ModuleLoader__.load({
       }
     }
 
-    async function startRecording() {
+    async function startRecording(targetTextarea = null) {
       if (phase !== 'idle') {
         if (phase === 'recording') stopRecording();
         else setHud(phase === 'starting' ? '正在打开麦克风，稍等…' : '正在收尾，稍等…', 1500);
         return;
       }
+      const nextTarget = targetTextarea !== null && targetTextarea !== undefined
+        && targetTextarea.tagName === 'TEXTAREA'
+        && typeof targetTextarea.closest === 'function'
+        && targetTextarea.closest('[data-question-key]') !== null
+        ? targetTextarea : null;
       if (speechRemote === null) {
-        setHud('语音识别服务未就绪：请先启用官方「语音输入」插件', 4200);
+        const message = '语音识别服务未就绪：请先启用官方「语音输入」插件后重试';
+        if (nextTarget !== null) setQuestionVoiceFeedback(nextTarget, 'error', message);
+        setHud(message, 4200);
         return;
       }
 
       stopRevisionTracking(true);
+      recordingTextarea = nextTarget;
+      questionVoiceFeedback = null;
       setPhase('starting');
       chunkSequence = 0;
       writtenChunks = 0;
@@ -1285,7 +1368,9 @@ window.__ModuleLoader__.load({
         setPhase('idle');
         cleanupAudio();
         recordingAbort = null;
-        setHud('麦克风启动失败：' + String(error && error.message ? error.message : error), 4200);
+        const message = voiceStartErrorMessage(error);
+        if (recordingTextarea !== null) setQuestionVoiceFeedback(recordingTextarea, 'error', message);
+        setHud(message, 4200);
       }
     }
 
@@ -1331,6 +1416,7 @@ window.__ModuleLoader__.load({
     function cancelRecording() {
       if (phase !== 'recording' && phase !== 'starting' && phase !== 'stopping') return false;
       spaceReleasePending = false;
+      const cancelledTarget = recordingTextarea;
       const rolledBack = rollbackRecordingInsertions();
       recordingGeneration += 1;
       const abort = recordingAbort;
@@ -1353,6 +1439,9 @@ window.__ModuleLoader__.load({
       failedChunks = 0;
       setPhase('idle');
       setHud(rolledBack ? '已取消录音，已撤回本次写入的文字' : '已取消录音', 2500);
+      if (cancelledTarget !== null) {
+        setQuestionVoiceFeedback(cancelledTarget, 'info', rolledBack ? '已取消语音识别，已撤回本次写入的文字。' : '已取消语音识别。');
+      }
       return true;
     }
 
@@ -1656,10 +1745,11 @@ window.__ModuleLoader__.load({
             if (item.generation !== recordingGeneration) continue;
             if (!disposed && typeof text === 'string' && text.trim() !== '') {
               const clean = text.trim();
-              const before = captureVoiceInsertion();
+              const forQuestion = recordingTextarea !== null;
+              const before = forQuestion ? null : captureVoiceInsertion();
               if (insertAtCursor(clean)) {
                 writtenChunks++;
-                if (item.generation === recordingGeneration) {
+                if (!forQuestion && item.generation === recordingGeneration) {
                   noteRecordingInsertion(before, clean, captureVoiceInsertion());
                 }
               } else {
@@ -1686,6 +1776,31 @@ window.__ModuleLoader__.load({
       if (phase !== 'stopping') return;
       const completedInsertions = recordingInsertions;
       const completedText = recordingInsertedText;
+      const completedTarget = recordingTextarea;
+      const parts = [];
+      if (writtenChunks > 0) parts.push('已写入 ' + writtenChunks + ' 段');
+      if (failedChunks > 0) parts.push(failedChunks + ' 段失败');
+      if (completedTarget !== null) {
+        if (failedChunks > 0) {
+          questionVoiceFeedback = {
+            target: completedTarget,
+            kind: 'error',
+            text: '语音识别未完成：' + parts.join('，') + '。请点击麦克风重试。',
+          };
+        } else if (writtenChunks > 0) {
+          questionVoiceFeedback = {
+            target: completedTarget,
+            kind: 'success',
+            text: '语音识别完成：已写入 ' + writtenChunks + ' 段。',
+          };
+        } else {
+          questionVoiceFeedback = {
+            target: completedTarget,
+            kind: 'error',
+            text: '未识别到文字，请点击麦克风重试。',
+          };
+        }
+      }
       setPhase('idle');
       recordingAbort = null;
       recordingInsertions = null;
@@ -1695,9 +1810,6 @@ window.__ModuleLoader__.load({
       } catch {
         /* 修订学习失败不影响已经写入的转写 */
       }
-      const parts = [];
-      if (writtenChunks > 0) parts.push('已写入 ' + writtenChunks + ' 段');
-      if (failedChunks > 0) parts.push(failedChunks + ' 段失败');
       setHud(parts.length > 0 ? '✓ ' + parts.join('，') : '未识别到文字', 2800);
     }
 
@@ -1711,6 +1823,160 @@ window.__ModuleLoader__.load({
         return;
       }
       setHud(phase === 'starting' ? '正在打开麦克风，稍等…' : '正在收尾，稍等…', 1500);
+    }
+
+    // Only the custom-answer textareas inside DSH's active user-question cards
+    // get this control. It shares the same recorder, queue, correction and
+    // speechRemote pipeline as the composer mic, but writes through React's
+    // textarea input path instead of inputActions (those belong to the composer).
+    function setupQuestionVoice() {
+      if (typeof window === 'undefined' || typeof document === 'undefined' || typeof MutationObserver !== 'function') {
+        return () => {};
+      }
+      const records = new Map();
+      let scheduled = false;
+
+      const updateButton = (record) => {
+        const target = record.textarea;
+        const button = record.button;
+        const status = record.status;
+        let text = '';
+        let kind = 'info';
+        let disabled = false;
+        let stop = false;
+        let mine = false;
+        if (phase !== 'idle') {
+          if (recordingTextarea === target) {
+            mine = true;
+            text = activityMessage || (phase === 'starting' ? '正在打开麦克风…' : phase === 'stopping' ? '正在收尾转写…' : '正在录音…');
+            if (phase === 'recording') stop = true;
+            else disabled = true;
+          } else {
+            disabled = true;
+          }
+        } else if (questionVoiceFeedback !== null && questionVoiceFeedback.target === target) {
+          text = questionVoiceFeedback.text;
+          kind = questionVoiceFeedback.kind;
+        } else {
+          const issue = questionVoiceSupportIssue();
+          if (issue !== '') { text = issue; kind = 'error'; disabled = true; }
+        }
+        if (target.disabled) {
+          disabled = true;
+          if (phase === 'idle' && text === '') {
+            text = '当前回答输入框不可编辑，暂时不能使用语音输入。';
+            kind = 'error';
+          }
+        }
+        if (button.disabled !== disabled) button.disabled = disabled;
+        const aria = stop ? '停止语音识别' : mine ? '正在语音识别' : '开始语音识别';
+        if (button.getAttribute('aria-label') !== aria) button.setAttribute('aria-label', aria);
+        const title = stop ? '停止语音识别并转写'
+          : mine ? text
+            : disabled ? (text || '当前无法开始语音识别')
+              : '开始语音识别（仅当前回答输入框）';
+        if (button.title !== title) button.title = title;
+        const icon = stop ? STOP_SVG : MIC_SVG;
+        if (record.icon !== icon) { button.innerHTML = icon; record.icon = icon; }
+        const mode = mine ? phase : 'idle';
+        if (record.wrapper.getAttribute('data-mode') !== mode) record.wrapper.setAttribute('data-mode', mode);
+        const tone = stop ? 'recording' : kind;
+        if (record.wrapper.getAttribute('data-tone') !== tone) record.wrapper.setAttribute('data-tone', tone);
+        if (status.textContent !== text) status.textContent = text;
+        if (status.hidden !== (text === '')) status.hidden = text === '';
+      };
+
+      const refresh = () => {
+        for (const record of records.values()) {
+          if (!record.textarea.isConnected || !record.wrapper.isConnected) continue;
+          updateButton(record);
+        }
+      };
+      refreshQuestionVoiceUI = refresh;
+
+      const onButtonClick = (target) => (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          if (!target.isConnected || target.disabled) {
+            setQuestionVoiceFeedback(target, 'error', '当前回答输入框不可编辑，暂时不能使用语音输入。');
+            return;
+          }
+          if (phase === 'idle') {
+            const issue = questionVoiceSupportIssue();
+            if (issue !== '') { setQuestionVoiceFeedback(target, 'error', issue); return; }
+            void startRecording(target);
+            return;
+          }
+          if (recordingTextarea === target) {
+            if (phase === 'recording') { stopRecording(); return; }
+            if (phase === 'starting') { setQuestionVoiceFeedback(target, 'info', '正在打开麦克风，请稍候…'); return; }
+            if (phase === 'stopping') { setQuestionVoiceFeedback(target, 'info', '正在收尾转写，请稍候…'); return; }
+          }
+          setQuestionVoiceFeedback(target, 'info', '另一处语音识别正在进行，请先停止当前录音后重试。');
+        } catch (error) {
+          setQuestionVoiceFeedback(target, 'error', voiceStartErrorMessage(error));
+        }
+      };
+
+      const sync = () => {
+        for (const [textarea, record] of records) {
+          if (!textarea.isConnected || !record.wrapper.isConnected) {
+            record.wrapper.remove();
+            records.delete(textarea);
+          }
+        }
+        const textareas = document.querySelectorAll('[data-question-key] textarea');
+        for (const textarea of textareas) {
+          if (records.has(textarea)) continue;
+          const field = textarea.parentElement;
+          if (field === null || field.parentElement === null) continue;
+          const wrapper = document.createElement('div');
+          wrapper.className = 'dsh-vc-q-ui';
+          wrapper.setAttribute('data-dsh-question-voice', '1');
+          wrapper.setAttribute('data-layout', field.parentElement.getAttribute('role') !== null ? 'block' : 'inline');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'dsh-vc-q-btn';
+          button.addEventListener('click', onButtonClick(textarea));
+          const status = document.createElement('span');
+          status.className = 'dsh-vc-q-status';
+          status.setAttribute('role', 'status');
+          status.setAttribute('aria-live', 'polite');
+          status.hidden = true;
+          wrapper.append(button, status);
+          field.insertAdjacentElement('afterend', wrapper);
+          const record = { textarea, wrapper, button, status, icon: '' };
+          records.set(textarea, record);
+          updateButton(record);
+        }
+        refresh();
+      };
+
+      const schedule = () => {
+        if (scheduled) return;
+        scheduled = true;
+        try {
+          window.requestAnimationFrame(() => { scheduled = false; sync(); });
+        } catch {
+          scheduled = false;
+          sync();
+        }
+      };
+      const observer = new MutationObserver(schedule);
+      observer.observe(document.body, {
+        childList: true, subtree: true, attributes: true,
+        attributeFilter: ['disabled', 'hidden', 'aria-disabled'],
+      });
+      uiListeners.add(refresh);
+      sync();
+      return () => {
+        observer.disconnect();
+        uiListeners.delete(refresh);
+        if (refreshQuestionVoiceUI === refresh) refreshQuestionVoiceUI = null;
+        for (const record of records.values()) record.wrapper.remove();
+        records.clear();
+      };
     }
 
     // ------------------------------------------------------------------
@@ -1767,6 +2033,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => [registration], 'voice-continuous: shortcut');
       ctx.effect(() => setupEscapeCancel(), 'voice-continuous: escape cancel');
       ctx.effect(() => setupHoldSpaceVoice(), 'voice-continuous: hold-space voice');
+      ctx.effect(() => setupQuestionVoice(), 'voice-continuous: question prompt voice');
 
       ctx.effect(() => () => {
         disposed = true;
@@ -1775,6 +2042,8 @@ window.__ModuleLoader__.load({
         const abort = recordingAbort;
         recordingGeneration += 1;
         recordingAbort = null;
+        recordingTextarea = null;
+        questionVoiceFeedback = null;
         recordingInsertions = null;
         recordingInsertedText = '';
         try {
@@ -1809,9 +2078,11 @@ window.__ModuleLoader__.load({
         const pending = ctx.inject(['remote.speech'], (inner) => {
           speechRemote = inner.remote && inner.remote.speech ? inner.remote.speech : null;
           if (speechRemote === null && typeof inner.get === 'function') speechRemote = inner.get('remote.speech');
+          notifyUi();
           if (typeof inner.effect === 'function') {
             inner.effect(() => () => {
               speechRemote = null;
+              notifyUi();
             }, 'voice-continuous: speech remote');
           }
         });
